@@ -1,0 +1,187 @@
+const siteKey = 'cam-zone-content/site.html';
+const reelsKey = 'cam-zone-content/reels.json';
+const categories = new Set(['medical', 'products', 'fashion', 'restaurants', 'graphic-design', 'events']);
+const mediaPath = /^\/media\/[0-9a-f-]{36}\.(mp4|webm)$/;
+const maxVideo = 90 * 1024 * 1024;
+const noStore = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+let keyCache;
+
+function json(value, status = 200, extra = {}) {
+  return Response.json(value, { status, headers: { ...noStore, ...extra } });
+}
+
+function decode64(part) {
+  return Uint8Array.from(atob(part.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0));
+}
+
+async function authorized(request, env) {
+  const token = request.headers.get('Cf-Access-Jwt-Assertion');
+  if (!token || !env.ACCESS_AUD || !/^[a-z0-9-]+$/.test(env.ACCESS_TEAM || '')) return false;
+  try {
+    const issuer = 'https://' + env.ACCESS_TEAM + '.cloudflareaccess.com';
+    const parts = token.split('.');
+    if (parts.length !== 3) return false;
+    const read = part => JSON.parse(new TextDecoder().decode(decode64(part)));
+    const header = read(parts[0]);
+    const claims = read(parts[1]);
+    const now = Date.now() / 1000;
+    if (header.alg !== 'RS256' || claims.iss !== issuer || !claims.aud?.includes(env.ACCESS_AUD) ||
+        !Array.isArray(claims.aud) || !Number.isFinite(claims.exp) || claims.exp <= now ||
+        (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > now)) ||
+        typeof claims.email !== 'string') return false;
+    if (keyCache?.issuer !== issuer || keyCache.expires <= now || !keyCache.keys.some(key => key.kid === header.kid)) {
+      const response = await fetch(issuer + '/cdn-cgi/access/certs');
+      if (!response.ok) return false;
+      keyCache = { issuer, expires: now + 300, keys: (await response.json()).keys };
+    }
+    const jwk = keyCache.keys.find(key => key.kid === header.kid);
+    if (!jwk) return false;
+    const algorithm = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
+    const key = await crypto.subtle.importKey('jwk', jwk, algorithm, false, ['verify']);
+    return await crypto.subtle.verify(algorithm, key, decode64(parts[2]), new TextEncoder().encode(parts.slice(0, 2).join('.')));
+  } catch {
+    return false;
+  }
+}
+
+function asset(request, env, path) {
+  return env.ASSETS.fetch(new Request(new URL(path, request.url)));
+}
+
+async function siteResponse(request, env) {
+  const object = await env.MEDIA.get(siteKey);
+  const source = object ? object.body : (await asset(request, env, '/index.html')).body;
+  return new Response(request.method === 'HEAD' ? null : source, {
+    headers: { ...noStore, 'Content-Type': 'text/html; charset=utf-8', ETag: object?.httpEtag || '"initial"' }
+  });
+}
+
+async function storeRevision(request, env, key, value, contentType) {
+  const revision = request.headers.get('If-Match');
+  if (!revision) return json({ error: 'Revision required.' }, 428);
+  const onlyIf = new Headers(revision === '"initial"' ? { 'If-None-Match': '*' } : { 'If-Match': revision });
+  const object = await env.MEDIA.put(key, value, { onlyIf, httpMetadata: { contentType } });
+  return object ? json({ ok: true }, 200, { ETag: object.httpEtag }) : json({ error: 'Content was updated by another editor.' }, 409);
+}
+
+function validMedia(url, env) {
+  if (typeof url !== 'string' || url.length > 1000) return false;
+  if (mediaPath.test(url)) return true;
+  try {
+    const value = new URL(url);
+    return !!env.R2_PUBLIC_URL && value.origin === new URL(env.R2_PUBLIC_URL).origin &&
+      !value.username && !value.password && /\.(mp4|webm)$/i.test(value.pathname);
+  } catch {
+    return false;
+  }
+}
+
+async function reelsResponse(request, env) {
+  const object = await env.MEDIA.get(reelsKey);
+  return new Response(request.method === 'HEAD' ? null : object ? object.body : '[]', {
+    headers: { ...noStore, 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', ETag: object?.httpEtag || '"initial"' }
+  });
+}
+
+async function upload(request, env) {
+  const length = Number(request.headers.get('Content-Length'));
+  const type = request.headers.get('Content-Type');
+  if (!request.body || !Number.isSafeInteger(length) || length < 1 || length > maxVideo) {
+    return json({ error: 'اختر فيديو بحجم لا يتجاوز 90 ميجابايت.' }, 413);
+  }
+  if (type !== 'video/mp4' && type !== 'video/webm') return json({ error: 'ارفع ملف MP4 أو WebM.' }, 415);
+  const path = '/media/' + crypto.randomUUID() + '.' + type.split('/')[1];
+  const sized = new FixedLengthStream(length);
+  const streaming = request.body.pipeTo(sized.writable);
+  await Promise.all([streaming, env.MEDIA.put(path.slice(1), sized.readable, { httpMetadata: { contentType: type } })]);
+  return json({ url: path }, 201);
+}
+
+async function serveMedia(request, env, path) {
+  const found = await env.MEDIA.head(path.slice(1));
+  if (!found) return new Response(null, { status: 404 });
+  const headers = new Headers({
+    'Content-Type': path.endsWith('.mp4') ? 'video/mp4' : 'video/webm',
+    'Content-Length': found.size,
+    'Cache-Control': 'public, max-age=86400',
+    'Accept-Ranges': 'bytes',
+    'X-Content-Type-Options': 'nosniff',
+    ETag: found.httpEtag
+  });
+  if (request.method === 'HEAD') return new Response(null, { headers });
+  const range = request.headers.get('Range');
+  const match = range && /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (!range) {
+    const object = await env.MEDIA.get(path.slice(1));
+    return object ? new Response(object.body, { headers }) : new Response(null, { status: 404 });
+  }
+  const offset = match?.[1] ? Number(match[1]) : Math.max(found.size - Number(match?.[2]), 0);
+  const end = match?.[1] && match[2] ? Math.min(Number(match[2]), found.size - 1) : found.size - 1;
+  if (!match || !Number.isSafeInteger(offset) || offset > end) {
+    return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + found.size } });
+  }
+  const length = end - offset + 1;
+  const object = await env.MEDIA.get(path.slice(1), { range: { offset, length } });
+  if (!object) return new Response(null, { status: 404 });
+  headers.set('Content-Range', 'bytes ' + offset + '-' + end + '/' + found.size);
+  headers.set('Content-Length', length);
+  return new Response(object.body, { status: 206, headers });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const method = request.method;
+    const reading = method === 'GET' || method === 'HEAD';
+    try {
+      if ((path === '/' || path === '/index.html') && reading) return await siteResponse(request, env);
+      if (path === '/reels.json' && reading) return await reelsResponse(request, env);
+      if (mediaPath.test(path) && reading) return await serveMedia(request, env, path);
+
+      if (path === '/admin' || path.startsWith('/admin/')) {
+        if (!await authorized(request, env)) return json({ error: 'سجّل الدخول بحساب الفريق.' }, 403);
+        if (!reading && request.headers.get('Origin') !== url.origin) return json({ error: 'Invalid origin.' }, 403);
+        if (method === 'GET' && ['/admin', '/admin/', '/admin/editor'].includes(path)) {
+          const response = await asset(request, env, path === '/admin/editor' ? '/editor.html' : '/admin.html');
+          return new Response(response.body, { status: response.status, headers: {
+            ...noStore, 'Content-Type': 'text/html; charset=utf-8', 'X-Frame-Options': 'DENY',
+            'Referrer-Policy': 'same-origin'
+          } });
+        }
+        if (path === '/admin/api/site') {
+          if (method === 'GET') return await siteResponse(request, env);
+          if (method === 'PUT' && Number(request.headers.get('Content-Length')) <= 12 * 1024 * 1024) {
+            const html = await request.text();
+            if (html.length > 12 * 1024 * 1024 || !html.startsWith('<!doctype html>') ||
+                !html.includes('data-reel-category=') || !html.includes('src="/reels.js"')) return json({ error: 'Invalid site.' }, 400);
+            return await storeRevision(request, env, siteKey, html, 'text/html; charset=utf-8');
+          }
+        }
+        if (path === '/admin/api/reels') {
+          if (method === 'GET') return await reelsResponse(request, env);
+          if (method === 'PUT') {
+            if (Number(request.headers.get('Content-Length')) > 512 * 1024) return json({ error: 'Payload too large.' }, 413);
+            const input = await request.text();
+            if (input.length > 512 * 1024) return json({ error: 'Payload too large.' }, 413);
+            const items = JSON.parse(input);
+            if (!Array.isArray(items) || items.length > 500 || !items.every(item => item &&
+                categories.has(item.category) && validMedia(item.url, env) &&
+                [item.ar, item.en].every(title => typeof title === 'string' && title.trim() && title.length <= 100))) {
+              return json({ error: 'راجع القسم والعنوان ورابط الفيديو.' }, 400);
+            }
+            return await storeRevision(request, env, reelsKey, JSON.stringify(items.map(({ category, ar, en, url }) => ({ category, ar, en, url }))), 'application/json');
+          }
+        }
+        if (path === '/admin/api/upload' && method === 'POST') return await upload(request, env);
+        return json({ error: 'Not found.' }, 404);
+      }
+      if (reading && /^\/(assets\/|reels\.(js|css)$)/.test(path)) return await env.ASSETS.fetch(request);
+      return new Response(null, { status: 404 });
+    } catch (error) {
+      if (error instanceof SyntaxError) return json({ error: 'صيغة البيانات غير صحيحة.' }, 400);
+      console.error(error);
+      return json({ error: 'حدث خطأ أثناء تنفيذ العملية.' }, 500);
+    }
+  }
+};

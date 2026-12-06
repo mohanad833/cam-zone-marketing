@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>إدارة كام زون</title>
+<style>
+@font-face{font-family:Janna;src:url('/assets/fonts/janna-lt-regular.ttf')}
+*{box-sizing:border-box}body{margin:0;background:#f2f5f5;color:#152c39;font:1rem Janna,Tahoma,sans-serif}
+main{max-width:64rem;margin:auto;padding:1rem}header,.row{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header h1{margin-inline-end:auto}a{color:#204867}form,article{background:#fff;border:1px solid #d6e0e4;border-radius:16px;padding:1rem;margin-block:1rem}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.75rem}
+label{display:grid;gap:.2rem}input,select,button{font:inherit;color:inherit;border:1px solid #9faeb6;border-radius:8px;padding:.35rem .65rem;min-width:0}
+button{cursor:pointer;background:#fff}button:disabled{opacity:.55;cursor:wait}.primary{background:#f6cb47;border-color:#f6cb47}.row{margin-top:.75rem}
+small{display:block;color:#3e545f}[role=status]{min-height:1.7rem;color:#23495e}.danger{color:#962638}
+</style>
+</head>
+<body><main>
+<header><h1>إدارة ريلز كام زون</h1><a href="/admin/editor">تحرير باقي الموقع</a><a href="/#work" target="_blank" rel="noopener">عرض البورتفوليو</a></header>
+<form id="reel">
+<div class="fields">
+<label>القسم<select name="category" required></select></label>
+<label>عنوان الريل بالعربي<input name="ar" required maxlength="100"></label>
+<label>عنوان الريل بالإنجليزي<input name="en" required maxlength="100" dir="ltr"></label>
+<label>ملف الفيديو<input type="file" name="video" accept="video/mp4,video/webm,.mp4,.webm"></label>
+<label>أو رابط فيديو مرفوع على R2<input name="link" type="url" placeholder="https://…" maxlength="1000" dir="ltr"></label>
+</div>
+<small>MP4 أو WebM، حتى 90 ميجابايت للملف.</small>
+<div class="row"><button class="primary" type="submit">حفظ ونشر</button><button id="cancel" type="button" hidden>إلغاء التعديل</button></div>
+<p id="status" role="status" aria-live="polite"></p>
+</form>
+<h2>الريلز المنشورة</h2><div id="published"></div>
+</main>
+<script>
+const categories = {medical:'القسم الطبي',products:'تصوير المنتجات',fashion:'تصوير الملابس',restaurants:'تصوير المطاعم','graphic-design':'تصميم جرافيك',events:'الإيفنت'};
+const form = document.getElementById('reel');
+const fields = form.elements;
+const status = document.getElementById('status');
+const published = document.getElementById('published');
+const cancel = document.getElementById('cancel');
+let reels = [];
+let revision;
+let editing = null;
+let uploadedUrl;
+let busy = false;
+for (const [key,label] of Object.entries(categories)) fields.category.add(new Option(label,key));
+function reset() {
+  form.reset();
+  editing = null;
+  uploadedUrl = undefined;
+  cancel.hidden = true;
+}
+cancel.addEventListener('click',reset);
+fields.video.addEventListener('change', () => { uploadedUrl = undefined; });
+function button(text, action) {
+  const control = document.createElement('button');
+  control.type = 'button';
+  control.textContent = text;
+  control.disabled = busy;
+  control.addEventListener('click', action);
+  return control;
+}
+function render() {
+  published.replaceChildren();
+  form.querySelector('button[type=submit]').disabled = busy || !revision;
+  cancel.disabled = busy;
+  for (const field of form.querySelectorAll('input,select')) field.disabled = busy;
+  reels.forEach((item,index) => {
+    const entry = document.createElement('article');
+    const label = document.createElement('strong');
+    label.textContent = categories[item.category] + ' · ' + item.ar;
+    const link = document.createElement('a');
+    link.href = item.url;
+    link.textContent = 'مشاهدة الفيديو';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.append(link, button('تعديل', () => {
+      reset();
+      editing = index;
+      fields.category.value = item.category;
+      fields.ar.value = item.ar;
+      fields.en.value = item.en;
+      cancel.hidden = false;
+      form.scrollIntoView({block:'start'});
+      fields.ar.focus();
+    }), button('حذف من البورتفوليو', () => {
+      if (confirm('حذف الريل من البورتفوليو؟')) run(async () => {
+        await save(reels.filter((_,i) => index !== i));
+        reset();
+        status.textContent = 'تم حذف الريل من الموقع.';
+      });
+    }));
+    entry.append(label,row);
+    published.append(entry);
+  });
+  if (revision && !reels.length) published.textContent = 'أضف أول ريل من النموذج أعلاه.';
+}
+async function call(path, options) {
+  const response = await fetch('/admin/api/' + path, {cache:'no-store', ...options});
+  if (response.status === 409) throw Error('نشر زميلك تعديلاً. افتح اللوحة في تبويب جديد وانقل تعديلاتك قبل إعادة المحاولة.');
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw Error(body.error || 'تعذّر تنفيذ العملية.');
+  }
+  return response;
+}
+async function save(next) {
+  const response = await call('reels', { method:'PUT', headers:{'Content-Type':'application/json','If-Match':revision}, body:JSON.stringify(next) });
+  revision = response.headers.get('ETag');
+  reels = next;
+}
+async function run(action) {
+  if (busy) return;
+  busy = true;
+  render();
+  try { await action(); } catch(error) { status.textContent = error.message; }
+  finally { busy = false; render(); }
+}
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  const item = { category:fields.category.value, ar:fields.ar.value.trim(), en:fields.en.value.trim(), url:fields.link.value.trim() };
+  const file = fields.video.files[0];
+  run(async () => {
+    if (!item.ar || !item.en) throw Error('اكتب عنوان الريل بالعربي والإنجليزي.');
+    if (file && item.url) throw Error('اختر ملف فيديو أو اكتب الرابط.');
+    if (file) {
+      if (file.size > 90 * 1024 * 1024) throw Error('حجم الملف أكبر من 90 ميجابايت.');
+      if (!uploadedUrl) {
+        status.textContent = 'جاري رفع الفيديو…';
+        const type = /\.webm$/i.test(file.name) ? 'video/webm' : /\.mp4$/i.test(file.name) ? 'video/mp4' : '';
+        if (!type) throw Error('اختر ملف MP4 أو WebM.');
+        const upload = await call('upload', {method:'POST',headers:{'Content-Type':type},body:file});
+        uploadedUrl = (await upload.json()).url;
+      }
+      item.url = uploadedUrl;
+    }
+    item.url ||= editing !== null ? reels[editing].url : '';
+    if (!item.url) throw Error('ارفع الفيديو أو اكتب رابطه.');
+    const next = [...reels];
+    if (editing === null) next.push(item);
+    else next[editing] = item;
+    await save(next);
+    reset();
+    status.textContent = 'تم نشر الريل. افتح البورتفوليو أو حدّثه لمشاهدته.';
+  });
+});
+run(async () => {
+  const response = await call('reels');
+  revision = response.headers.get('ETag');
+  reels = await response.json();
+});
+</script></body></html>
