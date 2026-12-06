@@ -52,16 +52,40 @@ async function siteResponse(request, env) {
   const object = await env.MEDIA.get(siteKey);
   const source = object ? object.body : (await asset(request, env, '/index.html')).body;
   return new Response(request.method === 'HEAD' ? null : source, {
-    headers: { ...noStore, 'Content-Type': 'text/html; charset=utf-8', ETag: object?.httpEtag || '"initial"' }
+    headers: { ...noStore, 'Content-Type': 'text/html; charset=utf-8', ETag: object?.httpEtag || '"initial"', 'X-Content-Revision': object?.etag || 'initial' }
   });
 }
 
+function revisionCondition(revision) {
+  return revision === 'initial' ? { etagDoesNotMatch: '*' } : { etagMatches: revision };
+}
+
 async function storeRevision(request, env, key, value, contentType) {
-  const revision = request.headers.get('If-Match');
+  const revision = request.headers.get('X-Content-Revision') ||
+    request.headers.get('If-Match')?.replace(/^"|"$/g, '');
   if (!revision) return json({ error: 'Revision required.' }, 428);
-  const onlyIf = new Headers(revision === '"initial"' ? { 'If-None-Match': '*' } : { 'If-Match': revision });
-  const object = await env.MEDIA.put(key, value, { onlyIf, httpMetadata: { contentType } });
-  return object ? json({ ok: true }, 200, { ETag: object.httpEtag }) : json({ error: 'Content was updated by another editor.' }, 409);
+  const object = await env.MEDIA.put(key, value, {
+    onlyIf: revisionCondition(revision), httpMetadata: { contentType }
+  });
+  return object ? json({ ok: true, revision: object.etag }, 200, { ETag: object.httpEtag })
+    : json({ error: 'Content was updated by another editor.' }, 409);
+}
+
+async function appendReel(env, reel) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const current = await env.MEDIA.get(reelsKey);
+    const reels = current ? await current.json() : [];
+    const same = reels.some(item => ['url', 'category', 'ar', 'en'].every(key => item[key] === reel[key]));
+    if (same) return json({ reels, revision: current.etag });
+    if (reels.length >= 500) return json({ error: 'الحد الأقصى 500 ريل.' }, 400);
+    reels.push(reel);
+    const saved = await env.MEDIA.put(reelsKey, JSON.stringify(reels), {
+      onlyIf: revisionCondition(current?.etag || 'initial'),
+      httpMetadata: { contentType: 'application/json' }
+    });
+    if (saved) return json({ reels, revision: saved.etag }, 201);
+  }
+  return json({ error: 'Content was updated by another editor.' }, 409);
 }
 
 function validMedia(url, env) {
@@ -79,7 +103,7 @@ function validMedia(url, env) {
 async function reelsResponse(request, env) {
   const object = await env.MEDIA.get(reelsKey);
   return new Response(request.method === 'HEAD' ? null : object ? object.body : '[]', {
-    headers: { ...noStore, 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', ETag: object?.httpEtag || '"initial"' }
+    headers: { ...noStore, 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', ETag: object?.httpEtag || '"initial"', 'X-Content-Revision': object?.etag || 'initial' }
   });
 }
 
@@ -160,17 +184,20 @@ export default {
         }
         if (path === '/admin/api/reels') {
           if (method === 'GET') return await reelsResponse(request, env);
-          if (method === 'PUT') {
+          if (method === 'PUT' || method === 'POST') {
             if (Number(request.headers.get('Content-Length')) > 512 * 1024) return json({ error: 'Payload too large.' }, 413);
             const input = await request.text();
             if (input.length > 512 * 1024) return json({ error: 'Payload too large.' }, 413);
-            const items = JSON.parse(input);
+            const parsed = JSON.parse(input);
+            const items = method === 'POST' ? [parsed] : parsed;
             if (!Array.isArray(items) || items.length > 500 || !items.every(item => item &&
                 categories.has(item.category) && validMedia(item.url, env) &&
                 [item.ar, item.en].every(title => typeof title === 'string' && title.trim() && title.length <= 100))) {
               return json({ error: 'راجع القسم والعنوان ورابط الفيديو.' }, 400);
             }
-            return await storeRevision(request, env, reelsKey, JSON.stringify(items.map(({ category, ar, en, url }) => ({ category, ar, en, url }))), 'application/json');
+            const reels = items.map(({ category, ar, en, url }) => ({ category, ar, en, url }));
+            if (method === 'POST') return await appendReel(env, reels[0]);
+            return await storeRevision(request, env, reelsKey, JSON.stringify(reels), 'application/json');
           }
         }
         if (path === '/admin/api/upload' && method === 'POST') return await upload(request, env);

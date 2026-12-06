@@ -107,8 +107,8 @@ async function call(path, options) {
   return response;
 }
 async function save(next) {
-  const response = await call('reels', { method:'PUT', headers:{'Content-Type':'application/json','If-Match':revision}, body:JSON.stringify(next) });
-  revision = response.headers.get('ETag');
+  const response = await call('reels', { method:'PUT', headers:{'Content-Type':'application/json','X-Content-Revision':revision}, body:JSON.stringify(next) });
+  revision = (await response.json()).revision;
   reels = next;
 }
 async function run(action) {
@@ -138,17 +138,21 @@ form.addEventListener('submit', event => {
     }
     item.url ||= editing !== null ? reels[editing].url : '';
     if (!item.url) throw Error('ارفع الفيديو أو اكتب رابطه.');
-    const next = [...reels];
-    if (editing === null) next.push(item);
-    else next[editing] = item;
-    await save(next);
+    if (editing === null) {
+      const response = await call('reels', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(item)});
+      ({ reels, revision } = await response.json());
+    } else {
+      const next = [...reels];
+      next[editing] = item;
+      await save(next);
+    }
     reset();
     status.textContent = 'تم نشر الريل. افتح البورتفوليو أو حدّثه لمشاهدته.';
   });
 });
 run(async () => {
   const response = await call('reels');
-  revision = response.headers.get('ETag');
+  revision = response.headers.get('X-Content-Revision');
   reels = await response.json();
 });
 </script></body></html>

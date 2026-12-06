@@ -282,7 +282,7 @@ async function loadPublishedSite() {
   try {
     const response = await fetch('/admin/api/site', {cache:'no-store'});
     if (!response.ok) throw Error('تعذر تحميل النسخة المنشورة.');
-    revision = response.headers.get('ETag') || '*';
+    revision = response.headers.get('X-Content-Revision');
     readSite(await response.text());
     render();
     apply();
@@ -294,11 +294,11 @@ byId('publish').addEventListener('click', async () => {
   try {
     if (!revision) throw Error('حمّل النسخة المنشورة أولاً.');
     const response = await fetch('/admin/api/site', {
-      method:'PUT', headers:{'Content-Type':'text/html','If-Match':revision}, body:build()
+      method:'PUT', headers:{'Content-Type':'text/html','X-Content-Revision':revision}, body:build()
     });
     if (response.status === 409) throw Error('نشر زميلك تعديلاً. احتفظ بنسخة من تعديلاتك ثم أعد تحميل الصفحة.');
     if (!response.ok) throw Error('تعذّر النشر.');
-    revision = response.headers.get('ETag');
+    revision = (await response.json()).revision;
     status('تم النشر. افتح الموقع لمشاهدة التعديلات.');
   } catch (error) { status(error.message,true); }
   finally { button.disabled = false; }
