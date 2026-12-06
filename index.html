@@ -119,11 +119,12 @@ html[lang="en"] .navlinks{column-gap:clamp(8px,2vw,24px)}
 .section h2 { font-size:clamp(1.9rem,3.65vw,3.05rem); }
 .section p { font-size:.97rem; }
 .work .portfolio-gates { grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(.65rem,1.5vw,1rem); }
-.work .gate { aspect-ratio:1.3; font-size:clamp(.9rem,1.45vw,1.08rem); }
+.work .gate { aspect-ratio:1.12; font-size:clamp(.9rem,1.45vw,1.08rem); padding-inline:.65rem; line-height:1.25; text-wrap:balance; }
 .work .gate-events { background:radial-gradient(ellipse at top,#345c76,#10283d 75%); }
 .work .portfolio-list { margin-block-start:1.5rem; }
 @media(max-width:600px) {
-  .work .portfolio-gates { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .work .portfolio-gates { grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(.75rem,3vw,1.15rem); }
+  .work .gate { aspect-ratio:1; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .section.is-arriving > .wrap { animation:section-arrival .6s cubic-bezier(.2,.65,.35,1) both; }
@@ -288,7 +289,16 @@ function showPortfolio(index) {
   });
   gateButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(index === i)));
 }
-gateButtons.forEach((button, i) => button.addEventListener('click', () => showPortfolio(i)));
+gateButtons.forEach((button, index) => {
+  const panel = portfolioPanels[index];
+  panel.id = 'portfolio-category-' + (index + 1);
+  button.setAttribute('aria-controls', panel.id);
+  button.addEventListener('click', () => {
+    showPortfolio(index);
+    panel.querySelector('summary').focus({ preventScroll:true });
+    panel.scrollIntoView({ block:'start', behavior:reducedMotion.matches ? 'instant' : 'smooth' });
+  });
+});
 showPortfolio(0);
 const quoteDialog = document.getElementById('quote-dialog');
 let quoteOpener;
