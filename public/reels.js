@@ -24,6 +24,10 @@ function renderReels(items) {
     }
     panel.querySelector('.section-reels')?.remove();
     panel.querySelector('summary').after(gallery);
+    panel.addEventListener('toggle', () => {
+      if (panel.open) return;
+      for (const video of gallery.querySelectorAll('video')) video.pause();
+    });
   }
 }
 if (reelPanels.size) {
