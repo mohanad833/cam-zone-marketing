@@ -3,6 +3,9 @@ const reelsKey = 'cam-zone-content/reels.json';
 const categories = new Set(['medical', 'products', 'fashion', 'restaurants', 'graphic-design', 'events']);
 const mediaPath = /^\/media\/[0-9a-f-]{36}\.(mp4|webm)$/;
 const maxVideo = 90 * 1024 * 1024;
+const maxMultipartVideo = 1000000000;
+const partSize = 16 * 1024 * 1024;
+const uploadSessionPath = /^\/admin\/api\/uploads\/([0-9a-f-]{36})(?:\/parts\/(\d{1,3}))?$/;
 const noStore = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 let keyCache;
 
@@ -121,6 +124,59 @@ async function upload(request, env) {
   return json({ url: path }, 201);
 }
 
+async function startMultipart(request, env) {
+  const { size, type } = await request.json();
+  if (!Number.isSafeInteger(size) || size < 1 || size > maxMultipartVideo) {
+    return json({ error: 'اختر فيديو بحجم لا يتجاوز 1 جيجابايت.' }, 413);
+  }
+  if (type !== 'video/mp4' && type !== 'video/webm') return json({ error: 'ارفع ملف MP4 أو WebM.' }, 415);
+  const id = crypto.randomUUID();
+  const key = 'media/' + crypto.randomUUID() + '.' + type.split('/')[1];
+  const upload = await env.MEDIA.createMultipartUpload(key, { httpMetadata: { contentType: type } });
+  try {
+    await env.MEDIA.put('cam-zone-uploads/' + id, JSON.stringify({ key, uploadId: upload.uploadId, size }));
+  } catch (error) {
+    await upload.abort().catch(() => {});
+    throw error;
+  }
+  return json({ id, partSize }, 201);
+}
+
+async function handleMultipart(request, env, id, number) {
+  const sessionKey = 'cam-zone-uploads/' + id;
+  const object = await env.MEDIA.get(sessionKey);
+  if (!object) return json({ error: 'جلسة الرفع غير موجودة. اختر الفيديو مرة أخرى.' }, 404);
+  const { key, uploadId, size } = await object.json();
+  const count = Math.ceil(size / partSize);
+  const upload = env.MEDIA.resumeMultipartUpload(key, uploadId);
+  if (request.method === 'PUT' && number !== undefined) {
+    const part = Number(number);
+    const length = Math.min(partSize, size - (part - 1) * partSize);
+    if (part < 1 || part > count || !request.body || Number(request.headers.get('Content-Length')) !== length) {
+      return json({ error: 'الجزء المرفوع ناقص أو غير صالح.' }, 400);
+    }
+    const sized = new FixedLengthStream(length);
+    const [, result] = await Promise.all([
+      request.body.pipeTo(sized.writable),
+      upload.uploadPart(part, sized.readable)
+    ]);
+    return json(result);
+  }
+  if (request.method === 'POST' && number === undefined) {
+    const existing = await env.MEDIA.head(key);
+    if (existing?.size === size) return json({ url: '/' + key });
+    const parts = await request.json();
+    if (!Array.isArray(parts) || parts.length !== count || !parts.every((part, i) =>
+        part?.partNumber === i + 1 && typeof part.etag === 'string' && part.etag.length > 0 && part.etag.length <= 120)) {
+      return json({ error: 'الرفع لم يكتمل. أعد المحاولة.' }, 400);
+    }
+    const completed = await upload.complete(parts.map(({ partNumber, etag }) => ({ partNumber, etag })));
+    if (completed.size !== size) throw Error('Completed video size mismatch.');
+    return json({ url: '/' + key });
+  }
+  return json({ error: 'Not found.' }, 404);
+}
+
 async function serveMedia(request, env, path) {
   const found = await env.MEDIA.head(path.slice(1));
   if (!found) return new Response(null, { status: 404 });
@@ -201,6 +257,9 @@ export default {
           }
         }
         if (path === '/admin/api/upload' && method === 'POST') return await upload(request, env);
+        if (path === '/admin/api/uploads' && method === 'POST') return await startMultipart(request, env);
+        const uploadSession = uploadSessionPath.exec(path);
+        if (uploadSession) return await handleMultipart(request, env, uploadSession[1], uploadSession[2]);
         return json({ error: 'Not found.' }, 404);
       }
       if (reading && /^\/(assets\/|reels\.(js|css)$)/.test(path)) return await env.ASSETS.fetch(request);

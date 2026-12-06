@@ -12,7 +12,7 @@ header h1{margin-inline-end:auto}a{color:#204867}form,article{background:#fff;bo
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.75rem}
 label{display:grid;gap:.2rem}input,select,button{font:inherit;color:inherit;border:1px solid #9faeb6;border-radius:8px;padding:.35rem .65rem;min-width:0}
 button{cursor:pointer;background:#fff}button:disabled{opacity:.55;cursor:wait}.primary{background:#f6cb47;border-color:#f6cb47}.row{margin-top:.75rem}
-small{display:block;color:#3e545f}[role=status]{min-height:1.7rem;color:#23495e}.danger{color:#962638}
+small{display:block;color:#3e545f}[role=status]{min-height:1.7rem;color:#23495e}.danger{color:#962638}#upload-meter{margin-block:.8rem;background:#f2f5f5;padding:.6rem .8rem;border-radius:8px}#upload-meter progress{width:100%;height:.85rem;accent-color:#b88412}#upload-reading{font-variant-numeric:tabular-nums;margin-block:.15rem}
 </style>
 </head>
 <body><main>
@@ -25,7 +25,12 @@ small{display:block;color:#3e545f}[role=status]{min-height:1.7rem;color:#23495e}
 <label>ملف الفيديو<input type="file" name="video" accept="video/mp4,video/webm,.mp4,.webm"></label>
 <label>أو رابط فيديو مرفوع على R2<input name="link" type="url" placeholder="https://…" maxlength="1000" dir="ltr"></label>
 </div>
-<small>MP4 أو WebM، حتى 90 ميجابايت للملف.</small>
+<small>MP4 أو WebM، حتى 1 جيجابايت للملف. لو توقف الرفع اضغط «حفظ ونشر» مرة ثانية من نفس الصفحة.</small>
+<div id="upload-meter" hidden>
+<label for="upload-progress">تقدّم رفع الفيديو</label>
+<progress id="upload-progress" max="100" value="0"></progress>
+<p id="upload-reading" dir="rtl"></p>
+</div>
 <div class="row"><button class="primary" type="submit">حفظ ونشر</button><button id="cancel" type="button" hidden>إلغاء التعديل</button></div>
 <p id="status" role="status" aria-live="polite"></p>
 </form>
@@ -38,20 +43,42 @@ const fields = form.elements;
 const status = document.getElementById('status');
 const published = document.getElementById('published');
 const cancel = document.getElementById('cancel');
+const uploadMeter = document.getElementById('upload-meter');
+const progress = document.getElementById('upload-progress');
+const reading = document.getElementById('upload-reading');
+const sizeFormat = new Intl.NumberFormat('ar',{maximumFractionDigits:1});
+function showProgress(sent,total) {
+  const bounded = Math.min(sent,total);
+  const percent = total > 0 ? Math.floor(bounded * 100 / total) : 0;
+  uploadMeter.hidden = false;
+  progress.value = percent;
+  reading.textContent = sizeFormat.format(percent) + '٪ · ' +
+    sizeFormat.format(bounded / 1000000) + ' من ' +
+    sizeFormat.format(total / 1000000) + ' ميجابايت';
+}
 let reels = [];
 let revision;
 let editing = null;
 let uploadedUrl;
+let multipart;
 let busy = false;
 for (const [key,label] of Object.entries(categories)) fields.category.add(new Option(label,key));
 function reset() {
   form.reset();
   editing = null;
   uploadedUrl = undefined;
+  multipart = undefined;
   cancel.hidden = true;
+  uploadMeter.hidden = true;
 }
 cancel.addEventListener('click',reset);
-fields.video.addEventListener('change', () => { uploadedUrl = undefined; });
+fields.video.addEventListener('change', () => {
+  uploadedUrl = undefined;
+  multipart = undefined;
+  const file = fields.video.files[0];
+  if (file) showProgress(0,file.size);
+  else uploadMeter.hidden = true;
+});
 function button(text, action) {
   const control = document.createElement('button');
   control.type = 'button';
@@ -118,6 +145,54 @@ async function run(action) {
   try { await action(); } catch(error) { status.textContent = error.message; }
   finally { busy = false; render(); }
 }
+function sendVideoBytes(path, method, body, type, sent, total) {
+  return new Promise((resolve,reject) => {
+    const request = new XMLHttpRequest();
+    request.open(method,'/admin/api/' + path);
+    request.responseType = 'json';
+    if (type) request.setRequestHeader('Content-Type',type);
+    request.upload.onprogress = event => showProgress(sent + Math.min(event.loaded,body.size),total);
+    request.onload = () => {
+      if (request.status < 200 || request.status >= 300 || !request.response) {
+        reject(Error(request.response?.error || 'تعذّر رفع الفيديو. جرّب مرة تانية.'));
+        return;
+      }
+      showProgress(sent + body.size,total);
+      resolve(request.response);
+    };
+    request.onerror = () => reject(Error('انقطع الاتصال أثناء الرفع. اضغط «حفظ ونشر» لإعادة المحاولة.'));
+    request.send(body);
+  });
+}
+async function uploadVideo(file, type) {
+  if (file.size <= 90 * 1024 * 1024) {
+    showProgress(0,file.size);
+    const result = await sendVideoBytes('upload','POST',file,type,0,file.size);
+    return result.url;
+  }
+  if (!multipart) {
+    const response = await call('uploads', {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ size:file.size,type })
+    });
+    multipart = { ...await response.json(), parts:[] };
+  }
+  const { id, partSize, parts } = multipart;
+  const endpoint = 'uploads/' + encodeURIComponent(id);
+  while (parts.length * partSize < file.size) {
+    const start = parts.length * partSize;
+    const number = parts.length + 1;
+    const chunk = file.slice(start,start + partSize);
+    showProgress(start,file.size);
+    const part = await sendVideoBytes(endpoint + '/parts/' + number,'PUT',chunk,null,start,file.size);
+    parts.push(part);
+  }
+  showProgress(file.size,file.size);
+  status.textContent = 'اكتمل الرفع. جاري تجهيز الفيديو للنشر…';
+  const response = await call(endpoint,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(parts)
+  });
+  return (await response.json()).url;
+}
 form.addEventListener('submit', event => {
   event.preventDefault();
   const item = { category:fields.category.value, ar:fields.ar.value.trim(), en:fields.en.value.trim(), url:fields.link.value.trim() };
@@ -126,18 +201,18 @@ form.addEventListener('submit', event => {
     if (!item.ar || !item.en) throw Error('اكتب عنوان الريل بالعربي والإنجليزي.');
     if (file && item.url) throw Error('اختر ملف فيديو أو اكتب الرابط.');
     if (file) {
-      if (file.size > 90 * 1024 * 1024) throw Error('حجم الملف أكبر من 90 ميجابايت.');
+      if (file.size > 1000000000) throw Error('حجم الملف أكبر من 1 جيجابايت.');
       if (!uploadedUrl) {
         status.textContent = 'جاري رفع الفيديو…';
         const type = /\.webm$/i.test(file.name) ? 'video/webm' : /\.mp4$/i.test(file.name) ? 'video/mp4' : '';
         if (!type) throw Error('اختر ملف MP4 أو WebM.');
-        const upload = await call('upload', {method:'POST',headers:{'Content-Type':type},body:file});
-        uploadedUrl = (await upload.json()).url;
+        uploadedUrl = await uploadVideo(file,type);
       }
       item.url = uploadedUrl;
     }
     item.url ||= editing !== null ? reels[editing].url : '';
     if (!item.url) throw Error('ارفع الفيديو أو اكتب رابطه.');
+    status.textContent = 'جاري نشر الريل…';
     if (editing === null) {
       const response = await call('reels', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(item)});
       ({ reels, revision } = await response.json());
