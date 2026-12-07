@@ -59,6 +59,58 @@ async function siteResponse(request, env) {
   });
 }
 
+const officialSite = 'https://camzoneagency.com';
+const languageLinks = '<link rel="alternate" hreflang="en" href="' + officialSite + '/">' +
+  '<link rel="alternate" hreflang="ar-SY" href="' + officialSite + '/ar">' +
+  '<link rel="alternate" hreflang="x-default" href="' + officialSite + '/">';
+
+async function publicSite(request, env, arabic) {
+  const response = await siteResponse(request, env);
+  response.headers.set('Content-Language', arabic ? 'ar-SY' : 'en');
+  response.headers.delete('ETag');
+  if (request.method === 'HEAD') return response;
+
+  const rewriter = new HTMLRewriter()
+    .on('link[rel="canonical"]', { element: link => link.remove() })
+    .on('head', { element: head => head.append(
+      '<link rel="canonical" href="' + officialSite + (arabic ? '/ar' : '/') + '">' + languageLinks,
+      { html: true }
+    ) })
+    .on('#language-toggle', { element(link) {
+      link.tagName = 'a';
+      link.removeAttribute('type');
+      link.setAttribute('href', arabic ? '/' : '/ar');
+      link.setAttribute('hreflang', arabic ? 'en' : 'ar-SY');
+      link.setAttribute('lang', arabic ? 'en' : 'ar');
+      link.setAttribute('dir', arabic ? 'ltr' : 'rtl');
+      link.setAttribute('aria-label', arabic ? 'View the site in English' : 'عرض الموقع بالعربية');
+      link.setInnerContent(arabic ? 'English' : 'العربية');
+    } })
+    .on('body', { element: body => body.append(`
+      <script>
+      (() => {
+        const link = document.getElementById('language-toggle');
+        if (!link) return;
+        if (${arabic} && document.documentElement.lang !== 'ar') {
+          const preventNavigation = event => event.preventDefault();
+          link.addEventListener('click', preventNavigation, { once: true, capture: true });
+          link.click();
+        }
+        link.textContent = ${arabic ? "'English'" : "'العربية'"};
+        link.setAttribute('aria-label', ${arabic ? "'View the site in English'" : "'عرض الموقع بالعربية'"});
+        link.addEventListener('click', event => event.stopImmediatePropagation(), true);
+      })();
+      </script>`, { html: true }) });
+  if (arabic) {
+    rewriter
+      .on('title', { element: title => title.setInnerContent('كام زون | التسويق والتصوير في سوريا') })
+      .on('meta[name="description"]', { element: description => description.setAttribute(
+        'content', 'كام زون للتسويق الإلكتروني والتصوير وإنتاج الفيديو والتصميم في سوريا.'
+      ) });
+  }
+  return rewriter.transform(response);
+}
+
 function revisionCondition(revision) {
   return revision === 'initial' ? { etagDoesNotMatch: '*' } : { etagMatches: revision };
 }
@@ -215,7 +267,9 @@ export default {
     const method = request.method;
     const reading = method === 'GET' || method === 'HEAD';
     try {
-      if ((path === '/' || path === '/index.html') && reading) return await siteResponse(request, env);
+      if (reading && (path === '/' || path === '/index.html' || path === '/ar' || path === '/ar/')) {
+        return await publicSite(request, env, path === '/ar' || path === '/ar/');
+      }
       if (path === '/reels.json' && reading) return await reelsResponse(request, env);
       if (mediaPath.test(path) && reading) return await serveMedia(request, env, path);
 
