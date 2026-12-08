@@ -66,10 +66,13 @@ const languageLinks = '<link rel="alternate" hreflang="en" href="' + officialSit
   '<link rel="alternate" hreflang="ar-SY" href="' + officialSite + '/ar">' +
   '<link rel="alternate" hreflang="x-default" href="' + officialSite + '/">';
 
-async function publicSite(request, env, arabic) {
+const portfolioPath = /^\/(ar\/)?portfolio\/([a-z-]+)\/?$/;
+
+async function publicSite(request, env, arabic, gallery = null) {
   const response = await siteResponse(request, env);
   response.headers.set('Content-Language', arabic ? 'ar-SY' : 'en');
   response.headers.delete('ETag');
+  const pathFor = ar => gallery ? (ar ? '/ar' : '') + '/portfolio/' + gallery : ar ? '/ar' : '/';
   if (request.method === 'HEAD') return response;
 
   let hasContactLink = false;
@@ -85,7 +88,7 @@ async function publicSite(request, env, arabic) {
     } })
     .on('link[rel="canonical"]', { element: link => link.remove() })
     .on('head', { element: head => head.append(
-      '<link rel="canonical" href="' + officialSite + (arabic ? '/ar' : '/') + '">' + languageLinks +
+      '<link rel="canonical" href="' + officialSite + pathFor(arabic) + '">' + (gallery ? '' : languageLinks) +
         (arabic ? '' : '<link rel="stylesheet" href="/assets/cairo-english.css">') +
         '<style>header .nav-quote{flex:none;font-weight:800;font-size:.9rem;padding:6px 13px;border-radius:100px;border:1px solid #a5afb5;white-space:nowrap}header .nav-quote:hover{background:#f4cb38;border-color:#f4cb38;text-decoration:none}</style>',
       { html: true }
@@ -93,14 +96,16 @@ async function publicSite(request, env, arabic) {
     .on('#language-toggle', { element(link) {
       link.tagName = 'a';
       link.removeAttribute('type');
-      link.setAttribute('href', arabic ? '/' : '/ar');
+      link.setAttribute('href', pathFor(!arabic));
       link.setAttribute('hreflang', arabic ? 'en' : 'ar-SY');
       link.setAttribute('lang', arabic ? 'en' : 'ar');
       link.setAttribute('dir', arabic ? 'ltr' : 'rtl');
       link.setAttribute('aria-label', arabic ? 'View the site in English' : 'عرض الموقع بالعربية');
       link.setInnerContent(arabic ? 'English' : 'العربية');
     } })
-    .on('body', { element: body => body.append(`
+    .on('body', { element: body => {
+      if (gallery) body.setAttribute('data-portfolio-page','');
+      body.append(`
       <script>
       (() => {
         const link = document.getElementById('language-toggle');
@@ -114,7 +119,8 @@ async function publicSite(request, env, arabic) {
         link.setAttribute('aria-label', ${arabic ? "'View the site in English'" : "'عرض الموقع بالعربية'"});
         link.addEventListener('click', event => event.stopImmediatePropagation(), true);
       })();
-      </script>`, { html: true }) });
+      </script>`, { html: true });
+    } });
   if (arabic) {
     rewriter
       .on('title', { element: title => title.setInnerContent('كام زون | التسويق والتصوير في سوريا') })
@@ -296,6 +302,10 @@ export default {
     try {
       if (reading && (path === '/' || path === '/index.html' || path === '/ar' || path === '/ar/')) {
         return await publicSite(request, env, path === '/ar' || path === '/ar/');
+      }
+      const gallery = portfolioPath.exec(path);
+      if (reading && gallery && categories.has(gallery[2])) {
+        return await publicSite(request, env, !!gallery[1], gallery[2]);
       }
       if (path === '/reels.json' && reading) return await reelsResponse(request, env);
       if (mediaPath.test(path) && reading) return await serveMedia(request, env, path);
