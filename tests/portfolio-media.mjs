@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import worker from '../worker.mjs';
+const alg = {name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'};
+const key = await crypto.subtle.generateKey({...alg,modulusLength:2048,publicExponent:new Uint8Array([1,0,1])},true,['sign','verify']);
+const pub = {...await crypto.subtle.exportKey('jwk',key.publicKey),kid:'test'};
+globalThis.fetch = async () => Response.json({keys:[pub]});
+const url='https://preview.example';
+const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+const claim=enc({alg:'RS256',kid:'test'})+'.'+enc({iss:'https://localtest.cloudflareaccess.com',aud:['test'],exp:Date.now()/1000+360,email:'team@example.com'});
+const jwt=claim+'.'+Buffer.from(await crypto.subtle.sign(alg,key.privateKey,Buffer.from(claim))).toString('base64url');
+const entries = new Map();
+const env={ACCESS_TEAM:'localtest',ACCESS_AUD:'test',MEDIA:{
+ async put(key,bytes,options){ const body=typeof bytes==='string'?bytes:Buffer.from(bytes); const meta={body,size:body.length,etag:'v'+(entries.size+1),httpEtag:'"test"',json:async()=>JSON.parse(body)}; entries.set(key,meta); return meta; },
+ async get(key){return entries.get(key)},async head(key){return entries.get(key)}
+}};
+const request=(path,options={})=>worker.fetch(new Request(url+path,options),env);
+const headers={Origin:url,'Cf-Access-Jwt-Assertion':jwt};
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=','base64');
+const upload=(body,type)=>request('/admin/api/upload',{method:'POST',body,headers:{...headers,'Content-Type':type,'Content-Length':String(body.length)}});
+assert.equal((await request('/admin/api/upload',{method:'POST',body:png})).status,403);
+assert.equal((await upload(Buffer.from('<svg/>'),'image/png')).status,415);
+assert.equal((await upload(png,'image/svg+xml')).status,415);
+const a=await upload(png,'image/png'); assert.equal(a.status,201);
+const {url:photo}=await a.json();
+const post=body=>request('/admin/api/reels',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)});
+assert.equal((await post({category:'restaurants',ar:'مطعم',en:'Restaurant',url:photo})).status,201);
+assert.equal((await post({category:'restaurants',ar:'فيديو',en:'Video',url:'/media/12345678-1234-1234-1234-123456789abc.mp4'})).status,201);
+const gallery=await (await request('/reels.json')).json(); assert.equal(gallery.length,2);
+const get=await request(photo); assert.equal(get.headers.get('content-type'),'image/png'); assert.deepEqual(Buffer.from(await get.arrayBuffer()),png);
+assert.equal((await request(photo,{method:'HEAD'})).headers.get('content-length'),String(png.length));
+console.log('PASS: authenticated photo upload, invalid images rejected, restaurant photo+video manifest, public PNG and HEAD');

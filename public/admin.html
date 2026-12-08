@@ -16,25 +16,25 @@ small{display:block;color:#3e545f}[role=status]{min-height:1.7rem;color:#23495e}
 </style>
 </head>
 <body><main>
-<header><h1>إدارة ريلز كام زون</h1><a href="/admin/editor">تحرير باقي الموقع</a><a href="/#work" target="_blank" rel="noopener">عرض البورتفوليو</a></header>
+<header><h1>إدارة أعمال كام زون</h1><a href="/admin/editor">تحرير باقي الموقع</a><a href="/#work" target="_blank" rel="noopener">عرض البورتفوليو</a></header>
 <form id="reel">
 <div class="fields">
 <label>القسم<select name="category" required></select></label>
-<label>عنوان الريل بالعربي<input name="ar" required maxlength="100"></label>
-<label>عنوان الريل بالإنجليزي<input name="en" required maxlength="100" dir="ltr"></label>
-<label>ملف الفيديو<input type="file" name="video" accept="video/mp4,video/webm,.mp4,.webm"></label>
-<label>أو رابط فيديو مرفوع على R2<input name="link" type="url" placeholder="https://…" maxlength="1000" dir="ltr"></label>
+<label>عنوان العمل بالعربي<input name="ar" required maxlength="100"></label>
+<label>عنوان العمل بالإنجليزي<input name="en" required maxlength="100" dir="ltr"></label>
+<label>صورة أو فيديو<input type="file" name="video" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,video/mp4,video/webm,.mp4,.webm"></label>
+<label>أو رابط صورة أو فيديو مرفوع على R2<input name="link" type="url" placeholder="https://…" maxlength="1000" dir="ltr"></label>
 </div>
-<small>MP4 أو WebM، حتى 1 جيجابايت للملف. لو توقف الرفع اضغط «حفظ ونشر» مرة ثانية من نفس الصفحة.</small>
+<small>الصور JPG أو PNG أو WebP حتى 15 ميجابايت، والفيديو MP4 أو WebM حتى 1 جيجابايت. لو توقف الرفع اضغط «حفظ ونشر» مرة ثانية من نفس الصفحة.</small>
 <div id="upload-meter" hidden>
-<label for="upload-progress">تقدّم رفع الفيديو</label>
+<label for="upload-progress">تقدّم رفع الملف</label>
 <progress id="upload-progress" max="100" value="0"></progress>
 <p id="upload-reading" dir="rtl"></p>
 </div>
 <div class="row"><button class="primary" type="submit">حفظ ونشر</button><button id="cancel" type="button" hidden>إلغاء التعديل</button></div>
 <p id="status" role="status" aria-live="polite"></p>
 </form>
-<h2>الريلز المنشورة</h2><div id="published"></div>
+<h2>الأعمال المنشورة</h2><div id="published"></div>
 </main>
 <script>
 const categories = {medical:'القسم الطبي',products:'تصوير المنتجات',fashion:'تصوير الملابس',restaurants:'تصوير المطاعم','graphic-design':'تصميم جرافيك',events:'الإيفنت'};
@@ -98,7 +98,7 @@ function render() {
     label.textContent = categories[item.category] + ' · ' + item.ar;
     const link = document.createElement('a');
     link.href = item.url;
-    link.textContent = 'مشاهدة الفيديو';
+    link.textContent = /\.(jpe?g|png|webp)(?:[?#]|$)/i.test(item.url) ? 'عرض الصورة' : 'مشاهدة الفيديو';
     link.target = '_blank';
     link.rel = 'noopener';
     const row = document.createElement('div');
@@ -113,16 +113,16 @@ function render() {
       form.scrollIntoView({block:'start'});
       fields.ar.focus();
     }), button('حذف من البورتفوليو', () => {
-      if (confirm('حذف الريل من البورتفوليو؟')) run(async () => {
+      if (confirm('حذف العمل من البورتفوليو؟')) run(async () => {
         await save(reels.filter((_,i) => index !== i));
         reset();
-        status.textContent = 'تم حذف الريل من الموقع.';
+        status.textContent = 'تم حذف العمل من الموقع.';
       });
     }));
     entry.append(label,row);
     published.append(entry);
   });
-  if (revision && !reels.length) published.textContent = 'أضف أول ريل من النموذج أعلاه.';
+  if (revision && !reels.length) published.textContent = 'أضف أول عمل من النموذج أعلاه.';
 }
 async function call(path, options) {
   const response = await fetch('/admin/api/' + path, {cache:'no-store', ...options});
@@ -154,7 +154,7 @@ function sendVideoBytes(path, method, body, type, sent, total) {
     request.upload.onprogress = event => showProgress(sent + Math.min(event.loaded,body.size),total);
     request.onload = () => {
       if (request.status < 200 || request.status >= 300 || !request.response) {
-        reject(Error(request.response?.error || 'تعذّر رفع الفيديو. جرّب مرة تانية.'));
+        reject(Error(request.response?.error || 'تعذّر رفع الملف. جرّب مرة تانية.'));
         return;
       }
       showProgress(sent + body.size,total);
@@ -198,21 +198,23 @@ form.addEventListener('submit', event => {
   const item = { category:fields.category.value, ar:fields.ar.value.trim(), en:fields.en.value.trim(), url:fields.link.value.trim() };
   const file = fields.video.files[0];
   run(async () => {
-    if (!item.ar || !item.en) throw Error('اكتب عنوان الريل بالعربي والإنجليزي.');
-    if (file && item.url) throw Error('اختر ملف فيديو أو اكتب الرابط.');
+    if (!item.ar || !item.en) throw Error('اكتب عنوان العمل بالعربي والإنجليزي.');
+    if (file && item.url) throw Error('اختر صورة أو فيديو، أو اكتب الرابط.');
     if (file) {
-      if (file.size > 1000000000) throw Error('حجم الملف أكبر من 1 جيجابايت.');
+      const ext = file.name.split('.').pop().toLowerCase();
+      const type = ({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',mp4:'video/mp4',webm:'video/webm'})[ext];
+      if (typeof type !== 'string') throw Error('اختر JPG أو PNG أو WebP أو MP4 أو WebM.');
+      const image = type.startsWith('image/');
+      if (file.size > (image ? 15 * 1024 * 1024 : 1000000000)) throw Error(image ? 'حجم الصورة أكبر من 15 ميجابايت.' : 'حجم الفيديو أكبر من 1 جيجابايت.');
       if (!uploadedUrl) {
-        status.textContent = 'جاري رفع الفيديو…';
-        const type = /\.webm$/i.test(file.name) ? 'video/webm' : /\.mp4$/i.test(file.name) ? 'video/mp4' : '';
-        if (!type) throw Error('اختر ملف MP4 أو WebM.');
-        uploadedUrl = await uploadVideo(file,type);
+        status.textContent = image ? 'جاري رفع الصورة…' : 'جاري رفع الفيديو…';
+        uploadedUrl = image ? (await sendVideoBytes('upload','POST',file,type,0,file.size)).url : await uploadVideo(file,type);
       }
       item.url = uploadedUrl;
     }
     item.url ||= editing !== null ? reels[editing].url : '';
-    if (!item.url) throw Error('ارفع الفيديو أو اكتب رابطه.');
-    status.textContent = 'جاري نشر الريل…';
+    if (!item.url) throw Error('ارفع صورة أو فيديو أو اكتب الرابط.');
+    status.textContent = 'جاري نشر العمل…';
     if (editing === null) {
       const response = await call('reels', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(item)});
       ({ reels, revision } = await response.json());
@@ -222,7 +224,7 @@ form.addEventListener('submit', event => {
       await save(next);
     }
     reset();
-    status.textContent = 'تم نشر الريل. افتح البورتفوليو أو حدّثه لمشاهدته.';
+    status.textContent = 'تم نشر العمل. افتح البورتفوليو أو حدّثه لمشاهدته.';
   });
 });
 run(async () => {

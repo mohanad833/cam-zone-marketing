@@ -7,19 +7,26 @@ function renderReels(items) {
     gallery.className = 'reel-gallery';
     for (const item of reels) {
       const figure = document.createElement('figure');
-      const video = document.createElement('video');
-      video.controls = true;
-      video.playsInline = true;
-      video.preload = 'none';
-      video.src = item.url;
+      const isImage = /\.(jpe?g|png|webp)(?:[?#]|$)/i.test(item.url);
+      const media = document.createElement(isImage ? 'img' : 'video');
+      if (isImage) {
+        media.loading = 'lazy';
+        media.decoding = 'async';
+      } else {
+        media.controls = true;
+        media.playsInline = true;
+        media.preload = 'none';
+      }
+      media.src = item.url;
       const label = document.createElement('figcaption');
       const update = () => {
         label.textContent = document.documentElement.lang === 'ar' ? item.ar : item.en;
-        video.setAttribute('aria-label', label.textContent);
+        if (isImage) media.alt = label.textContent;
+        else media.setAttribute('aria-label', label.textContent);
       };
       update();
       document.getElementById('language-toggle')?.addEventListener('click', update);
-      figure.append(video, label);
+      figure.append(media, label);
       gallery.append(figure);
     }
     panel.querySelector('.section-reels')?.remove();

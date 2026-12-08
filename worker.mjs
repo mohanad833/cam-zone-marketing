@@ -1,7 +1,9 @@
 const siteKey = 'cam-zone-content/site.html';
 const reelsKey = 'cam-zone-content/reels.json';
 const categories = new Set(['medical', 'products', 'fashion', 'restaurants', 'graphic-design', 'events']);
-const mediaPath = /^\/media\/[0-9a-f-]{36}\.(mp4|webm)$/;
+const mediaPath = /^\/media\/[0-9a-f-]{36}\.(mp4|webm|jpg|jpeg|png|webp)$/;
+const imageExtensions = new Map([['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp']]);
+const maxPhoto = 15 * 1024 * 1024;
 const maxVideo = 90 * 1024 * 1024;
 const maxMultipartVideo = 1000000000;
 const partSize = 16 * 1024 * 1024;
@@ -161,7 +163,7 @@ function validMedia(url, env) {
   try {
     const value = new URL(url);
     return !!env.R2_PUBLIC_URL && value.origin === new URL(env.R2_PUBLIC_URL).origin &&
-      !value.username && !value.password && /\.(mp4|webm)$/i.test(value.pathname);
+      !value.username && !value.password && /\.(mp4|webm|jpg|jpeg|png|webp)$/i.test(value.pathname);
   } catch {
     return false;
   }
@@ -177,11 +179,24 @@ async function reelsResponse(request, env) {
 async function upload(request, env) {
   const length = Number(request.headers.get('Content-Length'));
   const type = request.headers.get('Content-Type');
-  if (!request.body || !Number.isSafeInteger(length) || length < 1 || length > maxVideo) {
-    return json({ error: 'اختر فيديو بحجم لا يتجاوز 90 ميجابايت.' }, 413);
+  const imageExt = imageExtensions.get(type);
+  const videoExt = type === 'video/mp4' ? 'mp4' : type === 'video/webm' ? 'webm' : null;
+  if (!imageExt && !videoExt) return json({ error: 'ارفع JPG أو PNG أو WebP أو MP4 أو WebM.' }, 415);
+  if (!request.body || !Number.isSafeInteger(length) || length < 1 || length > (imageExt ? maxPhoto : maxVideo)) {
+    return json({ error: imageExt ? 'اختر صورة بحجم لا يتجاوز 15 ميجابايت.' : 'اختر فيديو بحجم لا يتجاوز 90 ميجابايت.' }, 413);
   }
-  if (type !== 'video/mp4' && type !== 'video/webm') return json({ error: 'ارفع ملف MP4 أو WebM.' }, 415);
-  const path = '/media/' + crypto.randomUUID() + '.' + type.split('/')[1];
+  const path = '/media/' + crypto.randomUUID() + '.' + (imageExt || videoExt);
+  if (imageExt) {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length !== length || bytes.length > maxPhoto) return json({ error: 'حجم الصورة غير صالح.' }, 400);
+    const at = (offset, signature) => signature.every((byte, i) => bytes[offset + i] === byte);
+    const valid = imageExt === 'jpg' ? at(0, [255,216,255]) :
+      imageExt === 'png' ? at(0, [137,80,78,71,13,10,26,10]) :
+      at(0, [82,73,70,70]) && at(8, [87,69,66,80]);
+    if (!valid) return json({ error: 'محتوى الصورة لا يطابق نوع الملف.' }, 415);
+    await env.MEDIA.put(path.slice(1), bytes, { httpMetadata: { contentType: type } });
+    return json({ url: path }, 201);
+  }
   const sized = new FixedLengthStream(length);
   const streaming = request.body.pipeTo(sized.writable);
   await Promise.all([streaming, env.MEDIA.put(path.slice(1), sized.readable, { httpMetadata: { contentType: type } })]);
@@ -245,7 +260,7 @@ async function serveMedia(request, env, path) {
   const found = await env.MEDIA.head(path.slice(1));
   if (!found) return new Response(null, { status: 404 });
   const headers = new Headers({
-    'Content-Type': path.endsWith('.mp4') ? 'video/mp4' : 'video/webm',
+    'Content-Type': ({mp4:'video/mp4',webm:'video/webm',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'})[path.split('.').pop()],
     'Content-Length': found.size,
     'Cache-Control': 'public, max-age=86400',
     'Accept-Ranges': 'bytes',
@@ -315,7 +330,7 @@ export default {
             if (!Array.isArray(items) || items.length > 500 || !items.every(item => item &&
                 categories.has(item.category) && validMedia(item.url, env) &&
                 [item.ar, item.en].every(title => typeof title === 'string' && title.trim() && title.length <= 100))) {
-              return json({ error: 'راجع القسم والعنوان ورابط الفيديو.' }, 400);
+              return json({ error: 'راجع القسم والعنوان ورابط الصورة أو الفيديو.' }, 400);
             }
             const reels = items.map(({ category, ar, en, url }) => ({ category, ar, en, url }));
             if (method === 'POST') return await appendReel(env, reels[0]);
