@@ -9,6 +9,7 @@ class Node {
   addEventListener(type,cb){this.listeners[type]=cb;}
   setAttribute(name,value){this.attributes[name]=value;}
   querySelector(sel){const n=sel.slice(1);return this.children.find(c=>c.className?.split(' ').includes(n))||this.children.map(c=>c.querySelector(sel)).find(Boolean);}
+  prepend(...nodes){this.children.unshift(...nodes);}
   focus(){}
   showModal(){this.open=true;}
   close(){this.open=false;this.listeners.close?.();}
@@ -33,6 +34,7 @@ for (const [prefix,photos,videos,back] of [['/ar','الصور','الفيديوه
   assert.equal(grid.children.length,4);
   filter(photos).click();assert.equal(grid.children.length,3);assert.equal(albumBar.hidden,true);
   assert.ok(grid.children[0].querySelector('.portfolio-album-stack').querySelector('.portfolio-tile-frame'));
+  assert.equal(grid.children[0].querySelector('.portfolio-album-peek').src,'/second.webp');
   grid.children[0].click();assert.equal(grid.children.length,2);assert.equal(albumBar.hidden,false);
   grid.children[0].click();assert.equal(body.querySelector('.portfolio-slide').children[0].src,'/first.jpg');
   const arrows=body.querySelector('.portfolio-media-grid').children;

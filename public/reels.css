@@ -86,7 +86,10 @@ html:has(body[data-portfolio-page]){scrollbar-gutter:stable both-edges}
 .portfolio-album-stack::before,.portfolio-album-stack::after{content:"";position:absolute;z-index:-1;border:1px solid #957f48;border-radius:12px;pointer-events:none}
 .portfolio-album-stack::before{inset:16px 20px 1px;background:#1a2e3c}
 .portfolio-album-stack::after{inset:9px 13px 8px;background:#304758;box-shadow:0 3px 8px #050b1250}
-.portfolio-album-card .portfolio-tile-frame{position:relative;border:1px solid #dfb84b;border-radius:11px;box-shadow:0 7px 16px #050b125c}
+.portfolio-album-peek{position:absolute;pointer-events:none;display:block;object-fit:cover;object-position:center bottom;border:1px solid #dfb84b;border-radius:12px;opacity:.82}
+.portfolio-album-peek-1{inset:9px 13px 8px;inline-size:calc(100% - 26px);block-size:calc(100% - 17px)}
+.portfolio-album-peek-2{inset:16px 20px 1px;inline-size:calc(100% - 40px);block-size:calc(100% - 17px);opacity:.6}
+.portfolio-album-card .portfolio-tile-frame{position:relative;z-index:1;border:1px solid #dfb84b;border-radius:11px;box-shadow:0 7px 16px #050b125c}
 .portfolio-album-card:is(:focus-visible,:hover) .portfolio-tile-frame{border-color:#f4cb38;box-shadow:0 0 0 2px #f4cb3866,0 7px 16px #050b125c}
 .portfolio-album-card:focus-visible{outline:2px solid #f4cb38;outline-offset:3px}
 .portfolio-album-badge{position:absolute;inset-inline-end:8px;inset-block-end:8px;border-radius:100px;padding:3px 9px;background:#071723;color:#f4cb38;font-size:.82rem;font-weight:800}

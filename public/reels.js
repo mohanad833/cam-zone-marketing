@@ -243,11 +243,13 @@
     const albums = new Map();
     for (const item of visible) {
       const key = albumKey(item);
-      if (key && !albums.has(key)) albums.set(key,item);
+      if (!key) continue;
+      if (!albums.has(key)) albums.set(key,[]);
+      if (albums.get(key).length < 3) albums.get(key).push(item);
     }
     const shown = activeAlbum ? visible.filter(item => albumKey(item) === activeAlbum) : visible;
     albumBar.hidden = !activeAlbum;
-    albumHeading.textContent = activeAlbum ? albumTitle(albums.get(activeAlbum)) : '';
+    albumHeading.textContent = activeAlbum ? albumTitle(albums.get(activeAlbum)?.[0]) : '';
     albumButtons = new Map();
     tiles.replaceChildren();
     for (const [key,button] of filters) button.setAttribute('aria-pressed',String(key === filter));
@@ -269,6 +271,18 @@
         const name = element('span','portfolio-tile-title',albumTitle(item));
         name.dir = 'auto';
         const stack = element('span','portfolio-album-stack');
+        // Use the album's own next photos behind the cover; load them after the visible cover.
+        for (const [i,photo] of (albums.get(key) || []).slice(1,3).entries()) {
+          const back = element('img','portfolio-album-peek portfolio-album-peek-' + (i+1));
+          back.alt = '';
+          back.setAttribute('aria-hidden','true');
+          back.loading = 'lazy';
+          back.decoding = 'async';
+          back.fetchPriority = 'low';
+          back.addEventListener('error',() => back.remove(),{once:true});
+          back.src = photo.url;
+          stack.prepend(back);
+        }
         stack.append(frame);
         card.append(stack,name);
         card.addEventListener('click',() => {
