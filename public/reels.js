@@ -95,7 +95,16 @@
   document.body.setAttribute('data-portfolio-page','');
   document.body.append(view);
   document.title = title + ' | Cam Zone';
-  let items = [], index = 0, current;
+  let items = [], index = 0, current, preloaded;
+  function preloadNext() {
+    if (navigator.connection?.saveData || items.length < 2) return;
+    const next = items[(index+1)%items.length];
+    if (!next?.image || preloaded?.getAttribute('src') === next.url) return;
+    preloaded = new Image();
+    preloaded.fetchPriority = 'low';
+    preloaded.decoding = 'async';
+    preloaded.src = next.url;
+  }
   const step = delta => {
     if (items.length < 2) return;
     index = (index + delta + items.length) % items.length;
@@ -108,7 +117,14 @@
     if (item.image) {
       current.alt = item.alt || item.title;
       current.draggable = false;
+      current.decoding = 'async';
+      current.addEventListener('load', event => {
+        if (event.currentTarget === current) preloadNext();
+      },{once:true});
     } else {
+      current.addEventListener('loadeddata', event => {
+        if (event.currentTarget === current) preloadNext();
+      },{once:true});
       current.controls = true;
       current.playsInline = true;
       current.preload = 'metadata';
@@ -168,8 +184,16 @@
     const fallback = panel?.querySelector('.section-reels a[href]');
     if (fallback) view.append(link(fallback.href,'portfolio-view-link',tr('شوف أعمال كام زون على إنستغرام','See Cam Zone work on Instagram')));
   }
-  fetch('/reels.json',{cache:'no-store'})
+  const embedded = document.getElementById('portfolio-items');
+  if (embedded) {
+    try { display(JSON.parse(embedded.textContent),false); return; }
+    catch { /* Network fallback if page data could not be read. */ }
+  }
+  const request = new AbortController();
+  const timer = setTimeout(() => request.abort(), 12000);
+  fetch('/reels.json',{cache:'no-store',signal:request.signal})
     .then(response => { if (!response.ok) throw Error('Gallery unavailable'); return response.json(); })
     .then(items => display(items,false))
-    .catch(() => display([],true));
+    .catch(() => display([],true))
+    .finally(() => clearTimeout(timer));
 })();

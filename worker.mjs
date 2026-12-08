@@ -69,7 +69,16 @@ const languageLinks = '<link rel="alternate" hreflang="en" href="' + officialSit
 const portfolioPath = /^\/(ar\/)?portfolio\/([a-z-]+)\/?$/;
 
 async function publicSite(request, env, arabic, gallery = null) {
-  const response = await siteResponse(request, env);
+  const [response, firstItems] = await Promise.all([
+    siteResponse(request, env),
+    gallery && request.method !== 'HEAD'
+      ? (async () => {
+          const object = await env.MEDIA.get(reelsKey);
+          const items = object ? await object.json() : [];
+          return Array.isArray(items) ? items.filter(item => item?.category === gallery) : null;
+        })().catch(() => null)
+      : null
+  ]);
   response.headers.set('Content-Language', arabic ? 'ar-SY' : 'en');
   response.headers.delete('ETag');
   const pathFor = ar => gallery ? (ar ? '/ar' : '') + '/portfolio/' + gallery : ar ? '/ar' : '/';
@@ -90,6 +99,8 @@ async function publicSite(request, env, arabic, gallery = null) {
     .on('head', { element: head => head.append(
       '<link rel="canonical" href="' + officialSite + pathFor(arabic) + '">' + (gallery ? '' : languageLinks) +
         (arabic ? '' : '<link rel="stylesheet" href="/assets/cairo-english.css">') +
+        (firstItems === null ? '' : '<script type="application/json" id="portfolio-items">' +
+          JSON.stringify(firstItems).replaceAll('<', '\\u003c') + '</script>') +
         '<style>header .nav-quote{flex:none;font-weight:800;font-size:.9rem;padding:6px 13px;border-radius:100px;border:1px solid #a5afb5;white-space:nowrap}header .nav-quote:hover{background:#f4cb38;border-color:#f4cb38;text-decoration:none}</style>',
       { html: true }
     ) })
