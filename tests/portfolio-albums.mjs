@@ -32,6 +32,7 @@ for (const [prefix,photos,videos,back] of [['/ar','الصور','الفيديوه
   const filter=name=>body.querySelector('.portfolio-filters').children.find(c=>c.textContent===name);
   assert.equal(grid.children.length,4);
   filter(photos).click();assert.equal(grid.children.length,3);assert.equal(albumBar.hidden,true);
+  assert.ok(grid.children[0].querySelector('.portfolio-album-stack').querySelector('.portfolio-tile-frame'));
   grid.children[0].click();assert.equal(grid.children.length,2);assert.equal(albumBar.hidden,false);
   grid.children[0].click();assert.equal(body.querySelector('.portfolio-slide').children[0].src,'/first.jpg');
   const arrows=body.querySelector('.portfolio-media-grid').children;

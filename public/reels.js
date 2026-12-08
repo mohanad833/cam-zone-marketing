@@ -268,7 +268,9 @@
         frame.append(cover,element('span','portfolio-album-badge',tr('ألبوم صور','Photo album')));
         const name = element('span','portfolio-tile-title',albumTitle(item));
         name.dir = 'auto';
-        card.append(frame,name);
+        const stack = element('span','portfolio-album-stack');
+        stack.append(frame);
+        card.append(stack,name);
         card.addEventListener('click',() => {
           activeAlbum = key;
           renderTiles();
