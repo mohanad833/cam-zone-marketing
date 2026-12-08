@@ -73,7 +73,8 @@ async function publicSite(request, env, arabic) {
   const rewriter = new HTMLRewriter()
     .on('link[rel="canonical"]', { element: link => link.remove() })
     .on('head', { element: head => head.append(
-      '<link rel="canonical" href="' + officialSite + (arabic ? '/ar' : '/') + '">' + languageLinks,
+      '<link rel="canonical" href="' + officialSite + (arabic ? '/ar' : '/') + '">' + languageLinks +
+        (arabic ? '' : '<link rel="stylesheet" href="/assets/cairo-english.css">'),
       { html: true }
     ) })
     .on('#language-toggle', { element(link) {
