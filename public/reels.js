@@ -101,6 +101,14 @@
   const tabs = element('div','portfolio-filters');
   tabs.setAttribute('role','group');
   tabs.setAttribute('aria-label',tr('نوع العمل','Filter portfolio'));
+  const albumBar = element('div','portfolio-album-bar');
+  albumBar.hidden = true;
+  const albumBack = element('button','portfolio-filter',tr('رجوع للألبومات','Back to albums'));
+  albumBack.type = 'button';
+  const albumHeading = element('h2','portfolio-album-heading');
+  albumHeading.dir = 'auto';
+  albumHeading.tabIndex = -1;
+  albumBar.append(albumBack,albumHeading);
   const tiles = element('div','portfolio-thumbnails');
   const status = element('p','portfolio-status',tr('جاري تحميل الأعمال…','Loading the portfolio…'));
   status.setAttribute('role','status');
@@ -130,17 +138,25 @@
   grid.append(left,content,right);
   figure.append(grid,caption);
   player.append(chrome,figure);
-  view.append(header,heading,status,tabs,tiles,player);
+  view.append(header,heading,status,tabs,albumBar,tiles,player);
   document.body.setAttribute('data-portfolio-page','');
   document.body.append(view);
   document.title = title + ' | Cam Zone';
-  let allItems = [], playing = [], index = 0, current, opener, filter = 'all';
+  let allItems = [], playing = [], index = 0, current, opener, filter = 'all', activeAlbum = '';
+  const albumKey = item => item.image && item.album ? item.album.toLowerCase() : '';
+  let albumButtons = new Map();
+  albumBack.addEventListener('click', () => {
+    const key = activeAlbum;
+    activeAlbum = '';
+    renderTiles();
+    (albumButtons.get(key) || filters.get(filter))?.focus({preventScroll:true});
+  });
   const labels = {all:tr('الكل','All'),photo:tr('الصور','Photos'),video:tr('الفيديوهات','Videos')};
   const filters = new Map();
   for (const [key,label] of Object.entries(labels)) {
     const button = element('button','portfolio-filter',label);
     button.type = 'button';
-    button.addEventListener('click',() => { filter = key; renderTiles(); });
+    button.addEventListener('click',() => { filter = key; activeAlbum = ''; renderTiles(); });
     tabs.append(button);
     filters.set(key,button);
   }
@@ -156,7 +172,8 @@
   player.addEventListener('click',event => { if (event.target === player) player.close(); });
   function openItem(item, button) {
     opener = button;
-    playing = allItems.filter(candidate => candidate.image === item.image);
+    playing = allItems.filter(candidate => candidate.image === item.image &&
+      (!item.image || albumKey(candidate) === albumKey(item)));
     index = playing.indexOf(item);
     player.showModal();
     show();
@@ -221,12 +238,45 @@
   window.addEventListener('pagehide',() => { if (current?.tagName === 'VIDEO') current.pause(); });
   const matches = item => filter === 'all' || item.image === (filter === 'photo');
   function renderTiles() {
-    const shown = allItems.filter(matches);
+    const visible = allItems.filter(matches);
+    const albums = new Map();
+    for (const item of visible) {
+      const key = albumKey(item);
+      if (key && !albums.has(key)) albums.set(key,item);
+    }
+    const shown = activeAlbum ? visible.filter(item => albumKey(item) === activeAlbum) : visible;
+    albumBar.hidden = !activeAlbum;
+    albumHeading.textContent = activeAlbum ? albums.get(activeAlbum)?.album || '' : '';
+    albumButtons = new Map();
     tiles.replaceChildren();
     for (const [key,button] of filters) button.setAttribute('aria-pressed',String(key === filter));
     status.hidden = shown.length > 0;
     if (!shown.length) status.textContent = tr('ما في أعمال بهالفلتر حالياً.','No work matches this filter.');
     shown.forEach((item,i) => {
+      const key = albumKey(item);
+      if (!activeAlbum && key) {
+        if (albumButtons.has(key)) return;
+        const card = element('button','portfolio-tile portfolio-album-card');
+        card.type = 'button';
+        const frame = element('span','portfolio-tile-frame');
+        const cover = element('img','portfolio-thumb-media');
+        cover.alt = '';
+        cover.loading = 'lazy';
+        cover.decoding = 'async';
+        cover.src = item.url;
+        frame.append(cover,element('span','portfolio-album-badge',tr('ألبوم صور','Photo album')));
+        const name = element('span','portfolio-tile-title',item.album);
+        name.dir = 'auto';
+        card.append(frame,name);
+        card.addEventListener('click',() => {
+          activeAlbum = key;
+          renderTiles();
+          albumHeading.focus();
+        });
+        albumButtons.set(key,card);
+        tiles.append(card);
+        return;
+      }
       const tile = element('button','portfolio-tile');
       tile.type = 'button';
       tile.setAttribute('aria-label',item.title || (item.image ? tr('صورة','Photo') : tr('فيديو','Video'))+' '+(i+1));
@@ -265,6 +315,7 @@
       !(id === 'medical' && item.url === hiddenMedicalUpload)).map(item => ({
       url:item.url, image:/\.(jpe?g|png|webp)(?:[?#]|$)/i.test(item.url),
       title:(arabic ? item.ar || item.en : item.en || item.ar) || '', alt:'',
+      album: typeof item.album === 'string' ? item.album.normalize('NFC').trim().replace(/ +/g, ' ') : '',
       poster: typeof item.poster === 'string' && /^\/media\/[0-9a-f-]{36}\.(?:jpe?g|png|webp)$/i.test(item.poster)
         ? item.poster : prebuiltCover(item.url)
     })) : [];

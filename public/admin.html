@@ -20,6 +20,7 @@ small{display:block;color:#3e545f}[role=status]{min-height:1.7rem;color:#23495e}
 <form id="reel">
 <div class="fields">
 <label>القسم<select name="category" required></select></label>
+<label>ألبوم الصور / اسم الشركة (اختياري)<input name="album" list="album-options" maxlength="100" placeholder="اختر ألبوماً أو اكتب اسم شركة جديدة" autocomplete="off"><datalist id="album-options"></datalist></label>
 <label>عنوان العمل بالعربي (اختياري)<input name="ar" maxlength="100"></label>
 <label>عنوان العمل بالإنجليزي (اختياري)<input name="en" maxlength="100" dir="ltr"></label>
 <label>حتى 20 صورة أو فيديو واحد<input type="file" name="video" multiple accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,video/mp4,video/webm,.mp4,.webm"></label>
@@ -27,6 +28,7 @@ small{display:block;color:#3e545f}[role=status]{min-height:1.7rem;color:#23495e}
 <label>أو رابط صورة أو فيديو مرفوع على R2<input name="link" type="url" placeholder="https://…" maxlength="1000" dir="ltr"></label>
 </div>
 <small>اختر حتى 20 صورة JPG أو PNG أو WebP للقسم نفسه، بحد 15 ميجابايت لكل صورة. أو اختر فيديو MP4 أو WebM واحد حتى 1 جيجابايت. العناوين اختيارية. نختار لقطة تلقائياً من الفيديو المرفوع، أو تقدر ترفع صورة غلاف بنفسك. إذا توقف الرفع، اضغط «حفظ ونشر» مرة ثانية من نفس الصفحة.</small>
+<small>اسم الألبوم ينطبق على كل الصور المحددة. لإضافة صور لألبوم موجود، اختره من القائمة. لتصنيف صورة منشورة، اضغط «تعديل» ثم اختر الألبوم.</small>
 <small id="selection-count" aria-live="polite"></small>
 <div id="upload-meter" hidden>
 <label for="upload-progress">تقدّم رفع الملف</label>
@@ -67,8 +69,18 @@ let uploadedPoster;
 let multipart;
 let busy = false;
 for (const [key,label] of Object.entries(categories)) fields.category.add(new Option(label,key));
+function refreshAlbums() {
+  const options = document.getElementById('album-options');
+  const labels = new Map();
+  for (const item of reels) {
+    if (item.category === fields.category.value && item.album) labels.set(item.album.toLowerCase(), item.album);
+  }
+  options.replaceChildren(...[...labels.values()].map(name => new Option(name,name)));
+}
+fields.category.addEventListener('change', () => { fields.album.value = ''; refreshAlbums(); });
 function reset() {
   form.reset();
+  refreshAlbums();
   document.getElementById('selection-count').textContent = '';
   batchUploads = [];
   uploadedPoster = undefined;
@@ -99,6 +111,7 @@ function button(text, action) {
   return control;
 }
 function render() {
+  refreshAlbums();
   published.replaceChildren();
   form.querySelector('button[type=submit]').disabled = busy || !revision;
   cancel.disabled = busy;
@@ -108,6 +121,7 @@ function render() {
     const label = document.createElement('strong');
     const isImage = /\.(jpe?g|png|webp)(?:[?#]|$)/i.test(item.url);
     label.textContent = categories[item.category] + ' · ' + (item.ar || item.en || (isImage ? 'صورة بلا عنوان' : 'فيديو بلا عنوان'));
+    if (isImage && item.album) label.append(' · ألبوم: ' + item.album);
     const link = document.createElement('a');
     link.href = item.url;
     link.textContent = isImage ? 'عرض الصورة' : 'مشاهدة الفيديو';
@@ -119,6 +133,8 @@ function render() {
       reset();
       editing = index;
       fields.category.value = item.category;
+      refreshAlbums();
+      fields.album.value = item.album || '';
       fields.ar.value = item.ar;
       fields.en.value = item.en;
       cancel.hidden = false;
@@ -281,6 +297,11 @@ async function publishPhotos(files,item) {
 form.addEventListener('submit', event => {
   event.preventDefault();
   const item = { category:fields.category.value, ar:fields.ar.value.trim(), en:fields.en.value.trim(), url:fields.link.value.trim() };
+  const album = fields.album.value.normalize('NFC').trim().replace(/ +/g,' ');
+  if (album) {
+    const existing = reels.find(work => work.category === item.category && work.album?.toLowerCase() === album.toLowerCase());
+    item.album = existing?.album || album;
+  }
   const files = [...fields.video.files];
   const [file] = files;
   const coverFile = fields.poster.files[0];
@@ -288,6 +309,9 @@ form.addEventListener('submit', event => {
     if (file && item.url) throw Error('اختر ملفات أو اكتب الرابط، وليس الاثنين.');
     const old = editing !== null ? reels[editing] : null;
     const fromVideo = !!file && mediaType(file).startsWith('video/');
+    if (item.album && (fromVideo || (!file && videoUrl(item.url || old?.url || '')))) {
+      throw Error('الألبومات للصور فقط. اترك اسم الألبوم فارغاً للفيديو.');
+    }
     if (coverFile && (files.length > 1 || !(fromVideo || (!file && videoUrl(item.url || old?.url || ''))))) {
       throw Error('الغلاف الإضافي للفيديو فقط.');
     }
