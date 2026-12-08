@@ -39,14 +39,16 @@
     link.append(mark,label,arrow);
     direct.append(link);
   }
-  const actualWhatsApp = original.querySelector('a[href^="https://wa.me/"],a[href^="https://api.whatsapp.com/"]');
+  const digits = href => (href || '').replace(/[^0-9]/g,'').replace(/^00/,'');
   const phones = [...original.querySelectorAll('a[href^="tel:"]')];
-  const mainPhone = (phones[0]?.getAttribute('href') || '').slice(4).replace(/[^0-9]/g,'').replace(/^00/,'');
-  if (actualWhatsApp || /^\d{7,15}$/.test(mainPhone)) {
-    contactCard(actualWhatsApp?.getAttribute('href') || 'https://wa.me/' + mainPhone,'whatsapp',tr('واتساب','WhatsApp'),tr('راسلنا مباشرة','Message us directly'),true);
+  const primary = phones.find(link => digits(link.getAttribute('href')).endsWith('9198'));
+  if (primary) {
+    const mainPhone = digits(primary.getAttribute('href'));
+    contactCard('https://wa.me/' + mainPhone,'whatsapp',tr('واتساب','WhatsApp'),tr('راسلنا مباشرة','Message us directly'),true);
   }
-  const phone = phones.find(link => link.getAttribute('href').slice(4).replace(/[^0-9]/g,'').replace(/^00/,'') !== mainPhone);
-  if (phone) contactCard(phone.getAttribute('href'),'phone',tr('اتصال هاتفي','Call us'),phone.textContent.trim());
+  for (const phone of (primary ? [primary,...phones.filter(link => link !== primary)] : phones)) {
+    contactCard(phone.getAttribute('href'),'phone',tr('اتصال هاتفي','Call us'),phone.textContent.trim());
+  }
   const email = original.querySelector('a[href^="mailto:"]');
   if (email) contactCard(email.getAttribute('href'),'mail',tr('البريد الإلكتروني','Email'),email.textContent.trim());
   info.append(direct);
