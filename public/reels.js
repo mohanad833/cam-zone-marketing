@@ -267,7 +267,7 @@
         cover.loading = 'lazy';
         cover.decoding = 'async';
         cover.src = item.url;
-        frame.append(cover,element('span','portfolio-album-badge',tr('ألبوم صور','Photo album')));
+        frame.append(cover);
         const name = element('span','portfolio-tile-title',albumTitle(item));
         name.dir = 'auto';
         const stack = element('span','portfolio-album-stack');
@@ -284,7 +284,8 @@
           stack.prepend(back);
         }
         stack.append(frame);
-        card.append(stack,name);
+        const label = element('span','portfolio-album-card-open',tr('افتح الألبوم','Open album'));
+        card.append(stack,name,label);
         card.addEventListener('click',() => {
           activeAlbum = key;
           renderTiles();
