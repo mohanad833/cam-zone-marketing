@@ -359,14 +359,19 @@ export default {
             const items = method === 'POST' && !batch ? [parsed] : parsed;
             if (!Array.isArray(items) || items.length > 500 || !items.every(item => item &&
                 categories.has(item.category) && validMedia(item.url, env) &&
-                [item.ar, item.en].every(title => title === undefined || (typeof title === 'string' && title.length <= 100)))) {
+                [item.ar, item.en].every(title => title === undefined || (typeof title === 'string' && title.length <= 100)) &&
+                (item.poster === undefined || (typeof item.poster === 'string' &&
+                  /^\/media\/[0-9a-f-]{36}\.(jpe?g|png|webp)$/i.test(item.poster) &&
+                  /\.(mp4|webm)$/i.test(new URL(item.url, url.origin).pathname))))) {
               return json({ error: 'راجع القسم والعنوان ورابط الصورة أو الفيديو.' }, 400);
             }
             if (batch && items.some(item => item.category !== items[0].category ||
                 !/\.(jpe?g|png|webp)$/i.test(new URL(item.url, url.origin).pathname))) {
               return json({ error: 'الرفع الجماعي للصور فقط وإلى قسم واحد.' }, 400);
             }
-            const reels = items.map(({ category, ar = '', en = '', url }) => ({ category, ar: ar.trim(), en: en.trim(), url }));
+            const reels = items.map(({ category, ar = '', en = '', url, poster }) => ({
+              category, ar: ar.trim(), en: en.trim(), url, ...(poster ? {poster} : {})
+            }));
             if (method === 'POST') return await appendWorks(env, reels);
             return await storeRevision(request, env, reelsKey, JSON.stringify(reels), 'application/json');
           }

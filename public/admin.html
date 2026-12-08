@@ -23,9 +23,10 @@ small{display:block;color:#3e545f}[role=status]{min-height:1.7rem;color:#23495e}
 <label>عنوان العمل بالعربي (اختياري)<input name="ar" maxlength="100"></label>
 <label>عنوان العمل بالإنجليزي (اختياري)<input name="en" maxlength="100" dir="ltr"></label>
 <label>حتى 20 صورة أو فيديو واحد<input type="file" name="video" multiple accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,video/mp4,video/webm,.mp4,.webm"></label>
+<label>صورة غلاف للفيديو (اختياري)<input type="file" name="poster" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"></label>
 <label>أو رابط صورة أو فيديو مرفوع على R2<input name="link" type="url" placeholder="https://…" maxlength="1000" dir="ltr"></label>
 </div>
-<small>اختر حتى 20 صورة JPG أو PNG أو WebP للقسم نفسه، بحد 15 ميجابايت لكل صورة. أو اختر فيديو MP4 أو WebM واحد حتى 1 جيجابايت. العناوين اختيارية. إذا توقف الرفع، اضغط «حفظ ونشر» مرة ثانية من نفس الصفحة.</small>
+<small>اختر حتى 20 صورة JPG أو PNG أو WebP للقسم نفسه، بحد 15 ميجابايت لكل صورة. أو اختر فيديو MP4 أو WebM واحد حتى 1 جيجابايت. العناوين اختيارية. نختار لقطة تلقائياً من الفيديو المرفوع، أو تقدر ترفع صورة غلاف بنفسك. إذا توقف الرفع، اضغط «حفظ ونشر» مرة ثانية من نفس الصفحة.</small>
 <small id="selection-count" aria-live="polite"></small>
 <div id="upload-meter" hidden>
 <label for="upload-progress">تقدّم رفع الملف</label>
@@ -62,6 +63,7 @@ let revision;
 let editing = null;
 let uploadedUrl;
 let batchUploads = [];
+let uploadedPoster;
 let multipart;
 let busy = false;
 for (const [key,label] of Object.entries(categories)) fields.category.add(new Option(label,key));
@@ -69,6 +71,7 @@ function reset() {
   form.reset();
   document.getElementById('selection-count').textContent = '';
   batchUploads = [];
+  uploadedPoster = undefined;
   editing = null;
   uploadedUrl = undefined;
   multipart = undefined;
@@ -76,8 +79,10 @@ function reset() {
   uploadMeter.hidden = true;
 }
 cancel.addEventListener('click',reset);
+fields.poster.addEventListener('change', () => { uploadedPoster = undefined; });
 fields.video.addEventListener('change', () => {
   uploadedUrl = undefined;
+  uploadedPoster = undefined;
   multipart = undefined;
   batchUploads = [];
   const files = [...fields.video.files];
@@ -205,6 +210,50 @@ function mediaType(file) {
   const types = {jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',mp4:'video/mp4',webm:'video/webm'};
   return Object.hasOwn(types,ext) ? types[ext] : '';
 }
+function captureCover(file, fromVideo) {
+  return new Promise(resolve => {
+    const source = document.createElement(fromVideo ? 'video' : 'img');
+    const localUrl = URL.createObjectURL(file);
+    let done = false;
+    const finish = blob => {
+      if (done) return;
+      done = true;
+      clearTimeout(timeout);
+      source.removeAttribute('src');
+      if (fromVideo) source.load();
+      URL.revokeObjectURL(localUrl);
+      resolve(blob);
+    };
+    const timeout = setTimeout(() => finish(null),4500);
+    const draw = () => {
+      if (done) return;
+      const w = fromVideo ? source.videoWidth : source.naturalWidth;
+      const h = fromVideo ? source.videoHeight : source.naturalHeight;
+      if (!w || !h) return finish(null);
+      try {
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1,420/Math.max(w,h));
+        canvas.width = Math.max(1,Math.round(w*scale));
+        canvas.height = Math.max(1,Math.round(h*scale));
+        canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+        canvas.toBlob(blob=>finish(blob),'image/jpeg',.76);
+      } catch { finish(null); }
+    };
+    source.addEventListener('error',() => finish(null),{once:true});
+    if (fromVideo) {
+      source.preload = 'auto';
+      source.muted = true;
+      source.playsInline = true;
+      source.addEventListener('loadeddata',() => {
+        if (!Number.isFinite(source.duration) || source.duration <= .3) { draw(); return; }
+        source.addEventListener('seeked',draw,{once:true});
+        try { source.currentTime = Math.min(1.2,source.duration/3); } catch { draw(); }
+      },{once:true});
+    } else source.addEventListener('load',draw,{once:true});
+    source.src = localUrl;
+  });
+}
+const videoUrl = value => /\.(mp4|webm)(?:[?#]|$)/i.test(value);
 async function publishPhotos(files,item) {
   if (editing !== null) throw Error('لحفظ مجموعة صور، اخرج من تعديل العمل أولاً.');
   if (files.length > 20) throw Error('اختر 20 صورة أو أقل في الدفعة الواحدة.');
@@ -234,14 +283,25 @@ form.addEventListener('submit', event => {
   const item = { category:fields.category.value, ar:fields.ar.value.trim(), en:fields.en.value.trim(), url:fields.link.value.trim() };
   const files = [...fields.video.files];
   const [file] = files;
+  const coverFile = fields.poster.files[0];
   run(async () => {
     if (file && item.url) throw Error('اختر ملفات أو اكتب الرابط، وليس الاثنين.');
+    const old = editing !== null ? reels[editing] : null;
+    const fromVideo = !!file && mediaType(file).startsWith('video/');
+    if (coverFile && (files.length > 1 || !(fromVideo || (!file && videoUrl(item.url || old?.url || ''))))) {
+      throw Error('الغلاف الإضافي للفيديو فقط.');
+    }
+    if (coverFile && (!mediaType(coverFile).startsWith('image/') || coverFile.size > 15 * 1024 * 1024 || !coverFile.size)) {
+      throw Error('اختر صورة غلاف JPG أو PNG أو WebP بحجم لا يزيد عن 15 ميجابايت.');
+    }
+    let coverTask;
     if (files.length > 1) return await publishPhotos(files,item);
     if (file) {
       const type = mediaType(file);
       if (!type) throw Error('اختر JPG أو PNG أو WebP أو MP4 أو WebM.');
       const image = type.startsWith('image/');
       if (file.size > (image ? 15 * 1024 * 1024 : 1000000000)) throw Error(image ? 'حجم الصورة أكبر من 15 ميجابايت.' : 'حجم الفيديو أكبر من 1 جيجابايت.');
+      if (!image && !uploadedPoster) coverTask = captureCover(coverFile || file,!coverFile);
       if (!uploadedUrl) {
         status.textContent = image ? 'جاري رفع الصورة…' : 'جاري رفع الفيديو…';
         uploadedUrl = image ? (await sendVideoBytes('upload','POST',file,type,0,file.size)).url : await uploadVideo(file,type);
@@ -250,6 +310,19 @@ form.addEventListener('submit', event => {
     }
     item.url ||= editing !== null ? reels[editing].url : '';
     if (!item.url) throw Error('ارفع صورة أو فيديو أو اكتب الرابط.');
+    if (videoUrl(item.url)) {
+      if (!uploadedPoster && (coverTask || coverFile)) {
+        status.textContent = 'جاري تجهيز صورة الغلاف…';
+        const blob = await (coverTask || captureCover(coverFile,false));
+        if (!blob && coverFile) throw Error('لم أتمكن من قراءة صورة الغلاف. اختر صورة أخرى.');
+        if (blob) {
+          const response = await call('upload',{method:'POST',headers:{'Content-Type':blob.type},body:blob});
+          uploadedPoster = (await response.json()).url;
+        }
+      }
+      const poster = uploadedPoster || (old?.url === item.url ? old.poster : undefined);
+      if (poster) item.poster = poster;
+    }
     status.textContent = 'جاري نشر العمل…';
     if (editing === null) {
       const response = await call('reels', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(item)});

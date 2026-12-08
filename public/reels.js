@@ -65,6 +65,28 @@
   }
   if (!route) { homeCards(); return; }
   const id = route[1];
+  const prebuiltVideoCovers = new Set([
+  "96b934ab-f071-433c-bcd5-cc93e82e62e3",
+  "ffc21ed9-686d-489c-b02d-098cc82ff52c",
+  "cc9a9c06-28e5-4f0a-bdad-87dc3106125d",
+  "aa5be733-72e8-43e8-9576-5d962de82cea",
+  "dbde9882-e5eb-40c2-b8fc-e145e3456629",
+  "8be78f6d-7225-4149-926f-ced992f6bce3",
+  "d5d5a09f-28bf-4d19-a1cf-c3f8fcc9287b",
+  "60ffdb0a-a75c-4450-9940-06b369e1acb3",
+  "1501c8f9-03ee-4433-a4ed-bf97d0a06cd1",
+  "60e808b3-19d7-4c6d-8783-e6ffd95d8db3",
+  "47f771f5-154f-4955-b65c-f9f69b02433a",
+  "24beac26-f726-41b5-9d99-7158b85e4221",
+  "2b8d2199-7e8d-440f-85f6-dfe22e94f8dd",
+  "ec315ff5-5ba0-4dab-8745-7a9edfd05f08",
+  "0c73283f-cacc-4da7-a387-ce64a8923fc3",
+  "3dbcf3cb-5cff-46c9-a0a5-6aac07e56489"
+]);
+  function prebuiltCover(url) {
+    const key = /^\/media\/([0-9a-f-]{36})\.(?:mp4|webm)$/i.exec(url)?.[1];
+    return key && prebuiltVideoCovers.has(key) ? '/assets/video-posters/' + key + '.webp' : '';
+  }
   const panel = panels.get(id);
   const title = panel?.querySelector('summary')?.textContent?.trim() || categoryName(id);
   const view = element('main', 'portfolio-view');
@@ -156,7 +178,8 @@
     } else {
       current.controls = true;
       current.playsInline = true;
-      current.preload = 'metadata';
+      current.preload = 'none';
+      if (item.poster) current.poster = item.poster;
       current.setAttribute('aria-label',item.title || tr('فيديو من أعمال كام زون','Cam Zone portfolio video'));
     }
     current.addEventListener('error',event => {
@@ -196,59 +219,8 @@
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) step(dx < 0 ? 1 : -1);
   },{passive:true});
   window.addEventListener('pagehide',() => { if (current?.tagName === 'VIDEO') current.pause(); });
-  const videos = new WeakMap();
-  const queue = [];
-  let inFlight = 0;
-  function touchThumbs() {
-    while (inFlight < 2 && queue.length) {
-      const thumb = queue.shift();
-      if (!thumb.isConnected) continue;
-      const url = videos.get(thumb);
-      if (!url) continue;
-      inFlight++;
-      let settled = false;
-      const finish = (ok) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (ok && thumb.isConnected) {
-          // Copy the frame, then release the media request. No tile autoplays.
-          try {
-            if (!thumb.videoWidth || !thumb.videoHeight) throw Error('No preview frame');
-            const canvas = element('canvas','portfolio-thumb-media');
-            const ratio = Math.min(1,420/Math.max(thumb.videoWidth,thumb.videoHeight));
-            canvas.width = Math.max(1,Math.round(thumb.videoWidth*ratio));
-            canvas.height = Math.max(1,Math.round(thumb.videoHeight*ratio));
-            canvas.setAttribute('aria-hidden','true');
-            canvas.getContext('2d').drawImage(thumb,0,0,canvas.width,canvas.height);
-            thumb.replaceWith(canvas);
-          } catch { thumb.remove(); }
-        } else {
-          thumb.remove();
-        }
-        thumb.removeAttribute('src');
-        thumb.load();
-        inFlight--;
-        touchThumbs();
-      };
-      const timer = setTimeout(() => finish(false),5500);
-      thumb.addEventListener('loadeddata',() => finish(true),{once:true});
-      thumb.addEventListener('error',() => finish(false),{once:true});
-      thumb.src = url.split('#')[0] + '#t=0.1';
-    }
-  }
-  const observe = typeof IntersectionObserver !== 'undefined' && !navigator.connection?.saveData
-    ? new IntersectionObserver(entries => {
-        for (const entry of entries) if (entry.isIntersecting) {
-          observe.unobserve(entry.target);
-          queue.push(entry.target);
-        }
-        touchThumbs();
-      },{rootMargin:'0px'}) : null;
   const matches = item => filter === 'all' || item.image === (filter === 'photo');
   function renderTiles() {
-    observe?.disconnect();
-    queue.length = 0;
     const shown = allItems.filter(matches);
     tiles.replaceChildren();
     for (const [key,button] of filters) button.setAttribute('aria-pressed',String(key === filter));
@@ -268,16 +240,14 @@
         frame.append(image);
       } else {
         frame.classList.add('is-video');
-        if (observe) {
-          const peek = element('video','portfolio-thumb-media portfolio-preview-source');
-          peek.muted = true;
-          peek.playsInline = true;
-          peek.preload = 'metadata';
-          if (new URL(item.url,location.href).origin !== location.origin) peek.crossOrigin = 'anonymous';
-          peek.setAttribute('aria-hidden','true');
-          videos.set(peek,item.url);
-          frame.append(peek);
-          observe.observe(peek);
+        if (item.poster) {
+          const image = element('img','portfolio-thumb-media');
+          image.alt = '';
+          image.loading = 'lazy';
+          image.decoding = 'async';
+          image.addEventListener('error',() => image.remove(),{once:true});
+          image.src = item.poster;
+          frame.append(image);
         }
         const play = element('span','portfolio-tile-play','▶');
         play.setAttribute('aria-hidden','true');
@@ -294,7 +264,9 @@
     const media = Array.isArray(entries) ? entries.filter(item => item && item.category === id && typeof item.url === 'string' &&
       !(id === 'medical' && item.url === hiddenMedicalUpload)).map(item => ({
       url:item.url, image:/\.(jpe?g|png|webp)(?:[?#]|$)/i.test(item.url),
-      title:(arabic ? item.ar || item.en : item.en || item.ar) || '', alt:''
+      title:(arabic ? item.ar || item.en : item.en || item.ar) || '', alt:'',
+      poster: typeof item.poster === 'string' && /^\/media\/[0-9a-f-]{36}\.(?:jpe?g|png|webp)$/i.test(item.poster)
+        ? item.poster : prebuiltCover(item.url)
     })) : [];
     const urls = new Set();
     allItems = [...media, ...previous].filter(item => !urls.has(item.url) && urls.add(item.url));

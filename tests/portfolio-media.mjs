@@ -41,3 +41,10 @@ const updated=await (await request('/reels.json')).json();
 assert.equal(updated.length,22);
 assert.equal(updated.slice(2).every(item=>item.category==='restaurants'&&item.ar===''&&item.en===''),true);
 console.log('PASS: twenty photos publish together, invalid mixed batches and over-limit rejected, retries do not duplicate');
+
+const posterVideo={category:'events',url:baseUrl+'123456789abc.mp4',poster:photo};
+assert.equal((await post(posterVideo)).status,201);
+assert.equal((await (await request('/reels.json')).json()).at(-1).poster,photo);
+assert.equal((await post({...posterVideo,poster:'https://example.org/remote.jpg'})).status,400);
+assert.equal((await post({...posterVideo,url:photo})).status,400);
+console.log('PASS: optional video cover is stored; remote or photo-as-video cover data rejected');
