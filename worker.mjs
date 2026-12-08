@@ -75,7 +75,7 @@ async function publicSite(request, env, arabic, gallery = null) {
       ? (async () => {
           const object = await env.MEDIA.get(reelsKey);
           const items = object ? await object.json() : [];
-          return Array.isArray(items) ? items.filter(item => item?.category === gallery) : null;
+          return Array.isArray(items) ? items.filter(item => item?.category === gallery).map(withExistingAlbums) : null;
         })().catch(() => null)
       : null
   ]);
@@ -163,10 +163,38 @@ function normalizeAlbum(value) {
   return (value || '').normalize('NFC').trim().replace(/ +/g, ' ');
 }
 
+// The first Sarla upload used the caption fields before the album field was set.
+const originalSarlaPhotos = new Set([
+  "/media/eaaba712-2627-4bc2-a65a-579e43713a12.jpg",
+  "/media/f5c12950-1239-413a-8d27-d8a430edfde4.jpg",
+  "/media/9486fec9-86a1-47d4-8fd5-807e6bdc0219.jpg",
+  "/media/ec3a1be7-6369-49d5-9bcb-f035202174e1.jpg",
+  "/media/ef8488ce-7843-400c-89f1-0ea700854e50.jpg",
+  "/media/806c7de5-8bb6-487c-a283-e5dafa0e9d77.jpg",
+  "/media/3f84dfe2-72aa-45b6-9e33-cae64c12193b.jpg",
+  "/media/10555992-8160-4d19-958e-82aa90b6e725.jpg",
+  "/media/5c1e32d4-df5e-45bc-b2b8-c5ad30de4c4f.jpg",
+  "/media/20d7badb-0bd4-45fb-98c2-4877714e8a9e.jpg",
+  "/media/630bdb2a-0629-4554-ad22-802477c98eba.jpg",
+  "/media/fc8c37f6-dc56-4aa4-bb5d-ef84d9661e41.jpg",
+  "/media/494c2506-2d06-4759-a9cf-541cf17e9ea6.jpg",
+  "/media/ac730aa6-38ea-4f8b-aa53-266225f78db9.jpg",
+  "/media/4ff2f6c2-54b9-41c4-bb9b-aefb8f28aa64.jpg",
+  "/media/8a8be370-98ca-45f0-91fd-12132485746b.jpg",
+  "/media/8a2fd8c9-5230-4c0a-b1de-5e54c7650e12.jpg",
+  "/media/73c95704-d07f-4561-b732-ab1d7e04d6c3.jpg"
+]);
+function withExistingAlbums(item) {
+  if (item?.category !== 'fashion' || item.album || !originalSarlaPhotos.has(item.url) ||
+      item.ar?.trim().toLowerCase() !== 'sarla wear' || item.en?.trim().toLowerCase() !== 'sarla wear') return item;
+  return { ...item, album:'سارلا', ar:'', en:'' };
+}
+
 async function appendWorks(env, incoming) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await env.MEDIA.get(reelsKey);
-    const reels = current ? await current.json() : [];
+    const reels = current ? (await current.json()).map(withExistingAlbums) : [];
+    incoming = incoming.map(withExistingAlbums);
     const key = item => JSON.stringify([item.url,item.category,item.ar,item.en]);
     const known = new Set(reels.map(key));
     const fresh = incoming.filter(item => {
@@ -201,7 +229,8 @@ function validMedia(url, env) {
 
 async function reelsResponse(request, env) {
   const object = await env.MEDIA.get(reelsKey);
-  return new Response(request.method === 'HEAD' ? null : object ? object.body : '[]', {
+  const payload = request.method === 'HEAD' ? null : JSON.stringify(object ? (await object.json()).map(withExistingAlbums) : []);
+  return new Response(payload, {
     headers: { ...noStore, 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', ETag: object?.httpEtag || '"initial"', 'X-Content-Revision': object?.etag || 'initial' }
   });
 }
@@ -384,7 +413,7 @@ export default {
               return { category, ar: ar.trim(), en: en.trim(), url, ...(poster ? {poster} : {}), ...(cleanAlbum ? {album:cleanAlbum} : {}) };
             });
             if (method === 'POST') return await appendWorks(env, reels);
-            return await storeRevision(request, env, reelsKey, JSON.stringify(reels), 'application/json');
+            return await storeRevision(request, env, reelsKey, JSON.stringify(reels.map(withExistingAlbums)), 'application/json');
           }
         }
         if (path === '/admin/api/upload' && method === 'POST') return await upload(request, env);

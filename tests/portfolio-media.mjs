@@ -64,3 +64,18 @@ const put=body=>request('/admin/api/reels',{method:'PUT',headers:{...headers,'Co
 assert.equal((await put(withAlbums.map(item=>item.url===photo2.url?{...item,album:'ألبوم شركة ثانية'}:item))).status,200);
 assert.equal((await (await request('/reels.json')).json()).at(-1).album,'ألبوم شركة ثانية');
 console.log('PASS: create albums atomically, retry without duplicates, edit album, preserve old media, reject album on video');
+
+const originalSarla = {category:'fashion',url:"/media/eaaba712-2627-4bc2-a65a-579e43713a12.jpg",ar:'Sarla wear',en:'Sarla wear'};
+const unrelatedCaption = {...originalSarla,url:baseUrl+'991111111111.jpg'};
+const alreadySaved = { ...originalSarla, url:"/media/f5c12950-1239-413a-8d27-d8a430edfde4.jpg",album:'اسم آخر' };
+await env.MEDIA.put('cam-zone-content/reels.json',JSON.stringify([...withAlbums,originalSarla,unrelatedCaption,alreadySaved]));
+for(const route of ['/reels.json','/admin/api/reels']) {
+  const rows = await (await request(route,{headers})).json();
+  assert.deepEqual(rows.at(-3),{...originalSarla,ar:'',en:'',album:'سارلا'});
+  assert.deepEqual(rows.at(-2),unrelatedCaption);
+  assert.deepEqual(rows.at(-1),alreadySaved);
+}
+assert.equal((await post({...photo1,url:baseUrl+'882222222222.jpg'})).status,201);
+assert.equal((await env.MEDIA.get('cam-zone-content/reels.json')).json instanceof Function,true);
+assert.equal((await (await env.MEDIA.get('cam-zone-content/reels.json')).json()).find(item=>item.url===originalSarla.url).album,'سارلا');
+console.log('PASS: existing Sarla batch receives one album, independent images and user album overrides remain untouched');
