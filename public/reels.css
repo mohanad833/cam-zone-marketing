@@ -67,3 +67,12 @@ html:has(body[data-portfolio-page]){scrollbar-gutter:stable both-edges}
 @media(max-width:880px){.portfolio-thumbnails{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:580px){.portfolio-thumbnails{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:450px){.portfolio-player .portfolio-slide{inline-size:min(100%,51vh)}}
+
+
+/* Video-only framing: restrained gold edge and corner accents. */
+.portfolio-tile-frame.is-video::after{content:"";position:absolute;inset:4px;z-index:2;border:1px solid #f4cc4870;border-radius:7px;box-shadow:inset 0 0 0 1px #0a101980,inset 0 0 24px #050a1350;pointer-events:none;transition:border-color .18s ease}
+.portfolio-tile-frame.is-video .portfolio-tile-play{background:#101820ee;border-color:#f4cc48;box-shadow:0 3px 16px #0009}
+.portfolio-tile:hover .portfolio-tile-frame.is-video::after,.portfolio-tile:focus-visible .portfolio-tile-frame.is-video::after{border-color:#f4cc48}
+.portfolio-slide:has(>video){position:relative;border-color:#ae8f47;background:#080e17;box-shadow:0 0 0 1px #f4cc4824,0 10px 30px #0006}
+.portfolio-slide:has(>video)::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #f4cc483d;pointer-events:none}
+@media(prefers-reduced-motion:reduce){.portfolio-tile-frame.is-video::after{transition:none}}

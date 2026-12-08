@@ -29,3 +29,15 @@ const gallery=await (await request('/reels.json')).json(); assert.equal(gallery.
 const get=await request(photo); assert.equal(get.headers.get('content-type'),'image/png'); assert.deepEqual(Buffer.from(await get.arrayBuffer()),png);
 assert.equal((await request(photo,{method:'HEAD'})).headers.get('content-length'),String(png.length));
 console.log('PASS: authenticated photo upload, invalid images rejected, restaurant photo+video manifest, public PNG and HEAD');
+
+const baseUrl = '/media/12345678-1234-1234-1234-';
+const batch = Array.from({length:20},(_,i)=>({category:'restaurants',url:baseUrl+String(i).padStart(12,'0')+'.jpg'}));
+assert.equal((await post([...batch,batch[0]])).status,400);
+assert.equal((await post([batch[0],{...batch[1],url:baseUrl+'123456789abc.mp4'}])).status,400);
+assert.equal((await post([batch[0],{...batch[1],category:'events'}])).status,400);
+assert.equal((await post(batch)).status,201);
+assert.equal((await post(batch)).status,200);
+const updated=await (await request('/reels.json')).json();
+assert.equal(updated.length,22);
+assert.equal(updated.slice(2).every(item=>item.category==='restaurants'&&item.ar===''&&item.en===''),true);
+console.log('PASS: twenty photos publish together, invalid mixed batches and over-limit rejected, retries do not duplicate');

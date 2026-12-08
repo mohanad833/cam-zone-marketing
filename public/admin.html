@@ -22,10 +22,11 @@ small{display:block;color:#3e545f}[role=status]{min-height:1.7rem;color:#23495e}
 <label>القسم<select name="category" required></select></label>
 <label>عنوان العمل بالعربي (اختياري)<input name="ar" maxlength="100"></label>
 <label>عنوان العمل بالإنجليزي (اختياري)<input name="en" maxlength="100" dir="ltr"></label>
-<label>صورة أو فيديو<input type="file" name="video" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,video/mp4,video/webm,.mp4,.webm"></label>
+<label>حتى 20 صورة أو فيديو واحد<input type="file" name="video" multiple accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,video/mp4,video/webm,.mp4,.webm"></label>
 <label>أو رابط صورة أو فيديو مرفوع على R2<input name="link" type="url" placeholder="https://…" maxlength="1000" dir="ltr"></label>
 </div>
-<small>الصور JPG أو PNG أو WebP حتى 15 ميجابايت، والفيديو MP4 أو WebM حتى 1 جيجابايت. لو توقف الرفع اضغط «حفظ ونشر» مرة ثانية من نفس الصفحة.</small>
+<small>اختر حتى 20 صورة JPG أو PNG أو WebP للقسم نفسه، بحد 15 ميجابايت لكل صورة. أو اختر فيديو MP4 أو WebM واحد حتى 1 جيجابايت. العناوين اختيارية. إذا توقف الرفع، اضغط «حفظ ونشر» مرة ثانية من نفس الصفحة.</small>
+<small id="selection-count" aria-live="polite"></small>
 <div id="upload-meter" hidden>
 <label for="upload-progress">تقدّم رفع الملف</label>
 <progress id="upload-progress" max="100" value="0"></progress>
@@ -60,11 +61,14 @@ let reels = [];
 let revision;
 let editing = null;
 let uploadedUrl;
+let batchUploads = [];
 let multipart;
 let busy = false;
 for (const [key,label] of Object.entries(categories)) fields.category.add(new Option(label,key));
 function reset() {
   form.reset();
+  document.getElementById('selection-count').textContent = '';
+  batchUploads = [];
   editing = null;
   uploadedUrl = undefined;
   multipart = undefined;
@@ -75,8 +79,10 @@ cancel.addEventListener('click',reset);
 fields.video.addEventListener('change', () => {
   uploadedUrl = undefined;
   multipart = undefined;
-  const file = fields.video.files[0];
-  if (file) showProgress(0,file.size);
+  batchUploads = [];
+  const files = [...fields.video.files];
+  document.getElementById('selection-count').textContent = files.length > 1 ? 'الملفات المحددة: ' + sizeFormat.format(files.length) : '';
+  if (files.length) showProgress(0,files.reduce((sum,file)=>sum+file.size,0));
   else uploadMeter.hidden = true;
 });
 function button(text, action) {
@@ -194,16 +200,46 @@ async function uploadVideo(file, type) {
   });
   return (await response.json()).url;
 }
+function mediaType(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  const types = {jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',mp4:'video/mp4',webm:'video/webm'};
+  return Object.hasOwn(types,ext) ? types[ext] : '';
+}
+async function publishPhotos(files,item) {
+  if (editing !== null) throw Error('لحفظ مجموعة صور، اخرج من تعديل العمل أولاً.');
+  if (files.length > 20) throw Error('اختر 20 صورة أو أقل في الدفعة الواحدة.');
+  const types = files.map(mediaType);
+  if (types.some(type => !type.startsWith('image/'))) throw Error('اختر صوراً فقط للرفع الجماعي، أو فيديو واحد لوحده.');
+  if (files.some(file => file.size < 1 || file.size > 15 * 1024 * 1024)) throw Error('كل صورة لازم تكون صالحة وحجمها ما يزيد عن 15 ميجابايت.');
+  const total = files.reduce((sum,file)=>sum+file.size,0);
+  let sent = 0;
+  for (const [i,file] of files.entries()) {
+    status.textContent = 'جاري رفع الصورة ' + sizeFormat.format(i+1) + ' من ' + sizeFormat.format(files.length) + '…';
+    showProgress(sent,total);
+    if (!batchUploads[i]) {
+      batchUploads[i] = (await sendVideoBytes('upload','POST',file,types[i],sent,total)).url;
+    }
+    sent += file.size;
+  }
+  showProgress(total,total);
+  status.textContent = 'تم الرفع. جاري نشر المجموعة…';
+  const response = await call('reels',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(batchUploads.map(url=>({...item,url})))});
+  ({reels,revision} = await response.json());
+  reset();
+  status.textContent = 'تم نشر ' + sizeFormat.format(files.length) + ' صورة في القسم المختار.';
+}
 form.addEventListener('submit', event => {
   event.preventDefault();
   const item = { category:fields.category.value, ar:fields.ar.value.trim(), en:fields.en.value.trim(), url:fields.link.value.trim() };
-  const file = fields.video.files[0];
+  const files = [...fields.video.files];
+  const [file] = files;
   run(async () => {
-    if (file && item.url) throw Error('اختر صورة أو فيديو، أو اكتب الرابط.');
+    if (file && item.url) throw Error('اختر ملفات أو اكتب الرابط، وليس الاثنين.');
+    if (files.length > 1) return await publishPhotos(files,item);
     if (file) {
-      const ext = file.name.split('.').pop().toLowerCase();
-      const type = ({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',mp4:'video/mp4',webm:'video/webm'})[ext];
-      if (typeof type !== 'string') throw Error('اختر JPG أو PNG أو WebP أو MP4 أو WebM.');
+      const type = mediaType(file);
+      if (!type) throw Error('اختر JPG أو PNG أو WebP أو MP4 أو WebM.');
       const image = type.startsWith('image/');
       if (file.size > (image ? 15 * 1024 * 1024 : 1000000000)) throw Error(image ? 'حجم الصورة أكبر من 15 ميجابايت.' : 'حجم الفيديو أكبر من 1 جيجابايت.');
       if (!uploadedUrl) {

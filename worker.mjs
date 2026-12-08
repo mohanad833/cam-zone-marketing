@@ -157,14 +157,21 @@ async function storeRevision(request, env, key, value, contentType) {
     : json({ error: 'Content was updated by another editor.' }, 409);
 }
 
-async function appendReel(env, reel) {
+async function appendWorks(env, incoming) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await env.MEDIA.get(reelsKey);
     const reels = current ? await current.json() : [];
-    const same = reels.some(item => ['url', 'category', 'ar', 'en'].every(key => item[key] === reel[key]));
-    if (same) return json({ reels, revision: current.etag });
-    if (reels.length >= 500) return json({ error: 'الحد الأقصى 500 ريل.' }, 400);
-    reels.push(reel);
+    const key = item => JSON.stringify([item.url,item.category,item.ar,item.en]);
+    const known = new Set(reels.map(key));
+    const fresh = incoming.filter(item => {
+      const id = key(item);
+      if (known.has(id)) return false;
+      known.add(id);
+      return true;
+    });
+    if (!fresh.length) return json({ reels, revision: current?.etag || 'initial' });
+    if (reels.length + fresh.length > 500) return json({ error: 'الحد الأقصى 500 عمل.' }, 400);
+    reels.push(...fresh);
     const saved = await env.MEDIA.put(reelsKey, JSON.stringify(reels), {
       onlyIf: revisionCondition(current?.etag || 'initial'),
       httpMetadata: { contentType: 'application/json' }
@@ -347,14 +354,20 @@ export default {
             const input = await request.text();
             if (input.length > 512 * 1024) return json({ error: 'Payload too large.' }, 413);
             const parsed = JSON.parse(input);
-            const items = method === 'POST' ? [parsed] : parsed;
+            const batch = method === 'POST' && Array.isArray(parsed);
+            if (batch && (parsed.length < 1 || parsed.length > 20)) return json({ error: 'اختر من صورة إلى 20 صورة.' }, 400);
+            const items = method === 'POST' && !batch ? [parsed] : parsed;
             if (!Array.isArray(items) || items.length > 500 || !items.every(item => item &&
                 categories.has(item.category) && validMedia(item.url, env) &&
                 [item.ar, item.en].every(title => title === undefined || (typeof title === 'string' && title.length <= 100)))) {
               return json({ error: 'راجع القسم والعنوان ورابط الصورة أو الفيديو.' }, 400);
             }
+            if (batch && items.some(item => item.category !== items[0].category ||
+                !/\.(jpe?g|png|webp)$/i.test(new URL(item.url, url.origin).pathname))) {
+              return json({ error: 'الرفع الجماعي للصور فقط وإلى قسم واحد.' }, 400);
+            }
             const reels = items.map(({ category, ar = '', en = '', url }) => ({ category, ar: ar.trim(), en: en.trim(), url }));
-            if (method === 'POST') return await appendReel(env, reels[0]);
+            if (method === 'POST') return await appendWorks(env, reels);
             return await storeRevision(request, env, reelsKey, JSON.stringify(reels), 'application/json');
           }
         }
