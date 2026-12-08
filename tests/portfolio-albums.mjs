@@ -20,6 +20,7 @@ const items=[
   {category,url:'/second.webp',album:'ACME'},
   {category,url:'/other.jpg',album:'شركة مختلفة'},
   {category,url:'/old.png'},
+  {category,url:'/another-old.jpg'},
   {category,url:'/photo.mp4'},
   {category:'events',url:'/different.jpg',album:'Acme'}
 ];
@@ -38,6 +39,10 @@ for (const [prefix,photos,videos,back] of [['/ar','الصور','الفيديوه
   arrows[2].click();assert.equal(body.querySelector('.portfolio-slide').children[0].src,'/first.jpg');
   body.querySelector('.portfolio-player-close').click();
   albumBar.children.find(c=>c.textContent===back).click();assert.equal(grid.children.length,3);
+  grid.children[2].click();assert.equal(grid.children.length,2);
+  assert.equal(body.querySelector('.portfolio-album-heading').textContent,prefix ? 'صور القسم' : 'Category photos');
+  grid.children[1].click();assert.equal(body.querySelector('.portfolio-slide').children[0].src,'/another-old.jpg');
+  body.querySelector('.portfolio-player-close').click();
   filter(videos).click();assert.equal(grid.children.length,1);assert.equal(albumBar.hidden,true);
 }
 console.log('PASS: Arabic and English album grouping, returning to albums, navigation limited to one company, videos unaffected');

@@ -143,7 +143,8 @@
   document.body.append(view);
   document.title = title + ' | Cam Zone';
   let allItems = [], playing = [], index = 0, current, opener, filter = 'all', activeAlbum = '';
-  const albumKey = item => item.image && item.album ? item.album.toLowerCase() : '';
+  const albumKey = item => !item.image ? '' : item.album ? 'company:' + item.album.toLowerCase() : 'category-photos';
+  const albumTitle = item => item?.album || tr('صور القسم','Category photos');
   let albumButtons = new Map();
   albumBack.addEventListener('click', () => {
     const key = activeAlbum;
@@ -246,7 +247,7 @@
     }
     const shown = activeAlbum ? visible.filter(item => albumKey(item) === activeAlbum) : visible;
     albumBar.hidden = !activeAlbum;
-    albumHeading.textContent = activeAlbum ? albums.get(activeAlbum)?.album || '' : '';
+    albumHeading.textContent = activeAlbum ? albumTitle(albums.get(activeAlbum)) : '';
     albumButtons = new Map();
     tiles.replaceChildren();
     for (const [key,button] of filters) button.setAttribute('aria-pressed',String(key === filter));
@@ -265,7 +266,7 @@
         cover.decoding = 'async';
         cover.src = item.url;
         frame.append(cover,element('span','portfolio-album-badge',tr('ألبوم صور','Photo album')));
-        const name = element('span','portfolio-tile-title',item.album);
+        const name = element('span','portfolio-tile-title',albumTitle(item));
         name.dir = 'auto';
         card.append(frame,name);
         card.addEventListener('click',() => {
