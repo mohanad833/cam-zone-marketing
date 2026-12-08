@@ -8,8 +8,10 @@ class Node {
   replaceChildren(...nodes){this.children=nodes;}
   addEventListener(type,cb){this.listeners[type]=cb;}
   setAttribute(name,value){this.attributes[name]=value;}
+  removeAttribute(name){delete this.attributes[name];}
   querySelector(sel){const n=sel.slice(1);return this.children.find(c=>c.className?.split(' ').includes(n))||this.children.map(c=>c.querySelector(sel)).find(Boolean);}
   prepend(...nodes){this.children.unshift(...nodes);}
+  pause(){}
   focus(){}
   showModal(){this.open=true;}
   close(){this.open=false;this.listeners.close?.();}
@@ -35,17 +37,24 @@ for (const [prefix,photos,videos,back] of [['/ar','الصور','الفيديوه
   filter(photos).click();assert.equal(grid.children.length,3);assert.equal(albumBar.hidden,true);
   assert.ok(grid.children[0].querySelector('.portfolio-album-stack').querySelector('.portfolio-tile-frame'));
   assert.equal(grid.children[0].querySelector('.portfolio-album-peek').src,'/second.webp');
-  grid.children[0].click();assert.equal(grid.children.length,2);assert.equal(albumBar.hidden,false);
-  grid.children[0].click();assert.equal(body.querySelector('.portfolio-slide').children[0].src,'/first.jpg');
-  const arrows=body.querySelector('.portfolio-media-grid').children;
-  arrows[2].click();assert.equal(body.querySelector('.portfolio-slide').children[0].src,'/second.webp');
-  arrows[2].click();assert.equal(body.querySelector('.portfolio-slide').children[0].src,'/first.jpg');
-  body.querySelector('.portfolio-player-close').click();
+  grid.children[0].click();assert.equal(albumBar.hidden,true);
+  const stage=body.querySelector('.portfolio-slide'), controls=body.querySelector('.portfolio-media-grid').children;
+  assert.equal(stage.children[0].src,'/first.jpg');
+  assert.equal(controls[0].hidden,true);assert.equal(controls[2].hidden,true);
+  stage.click();assert.equal(stage.children[0].src,'/second.webp');
+  stage.click();assert.equal(stage.children[0].src,'/first.jpg');
+  const mediaGrid=body.querySelector('.portfolio-media-grid');
+  mediaGrid.listeners.touchstart({target:{closest:()=>null},touches:[{clientX:150,clientY:60}]});
+  mediaGrid.listeners.touchend({changedTouches:[{clientX:25,clientY:59}]});
+  assert.equal(stage.children[0].src,'/second.webp');
+  stage.click();assert.equal(stage.children[0].src,'/second.webp');
+  body.querySelector('.portfolio-player-thumbs').click();
+  assert.equal(grid.children.length,2);assert.equal(albumBar.hidden,false);
   albumBar.children.find(c=>c.textContent===back).click();assert.equal(grid.children.length,3);
-  grid.children[2].click();assert.equal(grid.children.length,2);
-  assert.equal(body.querySelector('.portfolio-album-heading').textContent,prefix ? 'صور القسم' : 'Category photos');
-  grid.children[1].click();assert.equal(body.querySelector('.portfolio-slide').children[0].src,'/another-old.jpg');
+  grid.children[2].click();assert.equal(stage.children[0].src,'/old.png');
+  stage.click();assert.equal(stage.children[0].src,'/another-old.jpg');
   body.querySelector('.portfolio-player-close').click();
   filter(videos).click();assert.equal(grid.children.length,1);assert.equal(albumBar.hidden,true);
+  grid.children[0].click();assert.equal(stage.children[0].tagName,'VIDEO');
 }
 console.log('PASS: Arabic and English album grouping, returning to albums, navigation limited to one company, videos unaffected');

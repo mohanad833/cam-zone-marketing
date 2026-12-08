@@ -120,7 +120,14 @@
   const close = element('button','portfolio-player-close',tr('إغلاق','Close')+' ×');
   close.type = 'button';
   close.addEventListener('click',() => player.close());
-  chrome.append(playerStatus,close);
+  const thumbnailsButton = element('button','portfolio-player-close portfolio-player-thumbs',tr('كل الصور','All photos'));
+  thumbnailsButton.type = 'button';
+  thumbnailsButton.hidden = true;
+  const playerActions = element('div','portfolio-player-actions');
+  playerActions.append(thumbnailsButton,close);
+  chrome.append(playerStatus,playerActions);
+  const swipeHelp = element('p','portfolio-swipe-hint',tr('اسحب أو اضغط على الصورة للتنقّل','Swipe or tap the photo to browse'));
+  swipeHelp.hidden = true;
   const figure = element('figure','portfolio-stage');
   const caption = element('figcaption','portfolio-caption');
   const content = element('div','portfolio-slide');
@@ -137,12 +144,12 @@
   grid.dir = 'ltr';
   grid.append(left,content,right);
   figure.append(grid,caption);
-  player.append(chrome,figure);
+  player.append(chrome,figure,swipeHelp);
   view.append(header,heading,status,tabs,albumBar,tiles,player);
   document.body.setAttribute('data-portfolio-page','');
   document.body.append(view);
   document.title = title + ' | Cam Zone';
-  let allItems = [], playing = [], index = 0, current, opener, filter = 'all', activeAlbum = '';
+  let allItems = [], playing = [], index = 0, current, opener, filter = 'all', activeAlbum = '', photoAlbum = false, skipPhotoTapUntil = 0;
   const albumKey = item => !item.image ? '' : item.album ? 'company:' + item.album.toLowerCase() : 'category-photos';
   const albumTitle = item => item?.album || tr('صور القسم','Category photos');
   let albumButtons = new Map();
@@ -171,8 +178,13 @@
     if (opener?.isConnected) opener.focus({preventScroll:true});
   });
   player.addEventListener('click',event => { if (event.target === player) player.close(); });
-  function openItem(item, button) {
+  function openItem(item, button, slideshow = false) {
     opener = button;
+    photoAlbum = slideshow && item.image;
+    skipPhotoTapUntil = 0;
+    if (photoAlbum) player.setAttribute('data-photo-album','');
+    else player.removeAttribute('data-photo-album');
+    thumbnailsButton.hidden = !photoAlbum;
     playing = allItems.filter(candidate => candidate.image === item.image &&
       (!item.image || albumKey(candidate) === albumKey(item)));
     index = playing.indexOf(item);
@@ -180,6 +192,16 @@
     show();
     close.focus({preventScroll:true});
   }
+  thumbnailsButton.addEventListener('click', () => {
+    if (!photoAlbum || !playing[index]) return;
+    activeAlbum = albumKey(playing[index]);
+    player.close();
+    renderTiles();
+    albumHeading.focus();
+  });
+  content.addEventListener('click', () => {
+    if (photoAlbum && Date.now() > skipPhotoTapUntil) step(1);
+  });
   const step = delta => {
     if (!player.open || playing.length < 2) return;
     index = (index + delta + playing.length) % playing.length;
@@ -208,8 +230,10 @@
     content.append(current);
     caption.textContent = item.title;
     caption.hidden = !item.title;
-    playerStatus.textContent = new Intl.NumberFormat(view.lang).format(index+1) + ' / ' + new Intl.NumberFormat(view.lang).format(playing.length);
-    left.hidden = right.hidden = playing.length < 2;
+    const position = new Intl.NumberFormat(view.lang).format(index+1) + ' / ' + new Intl.NumberFormat(view.lang).format(playing.length);
+    playerStatus.textContent = (photoAlbum ? albumTitle(item) + ' · ' : '') + position;
+    swipeHelp.hidden = !photoAlbum || playing.length < 2;
+    left.hidden = right.hidden = photoAlbum || playing.length < 2;
   }
   left.addEventListener('click',() => step(-1));
   right.addEventListener('click',() => step(1));
@@ -234,7 +258,10 @@
     const dx = event.changedTouches[0].clientX - touch[0];
     const dy = event.changedTouches[0].clientY - touch[1];
     touch = null;
-    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) step(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      skipPhotoTapUntil = Date.now() + 420;
+      step(dx < 0 ? 1 : -1);
+    }
   },{passive:true});
   window.addEventListener('pagehide',() => { if (current?.tagName === 'VIDEO') current.pause(); });
   const matches = item => filter === 'all' || item.image === (filter === 'photo');
@@ -286,11 +313,7 @@
         stack.append(frame);
         const label = element('span','portfolio-album-card-open',tr('افتح الألبوم','Open album'));
         card.append(stack,name,label);
-        card.addEventListener('click',() => {
-          activeAlbum = key;
-          renderTiles();
-          albumHeading.focus();
-        });
+        card.addEventListener('click',() => openItem(item,card,true));
         albumButtons.set(key,card);
         tiles.append(card);
         return;
@@ -323,7 +346,7 @@
       }
       tile.append(frame);
       if (item.title) tile.append(element('span','portfolio-tile-title',item.title));
-      tile.addEventListener('click',() => openItem(item,tile));
+      tile.addEventListener('click',() => openItem(item,tile,!!item.image));
       tiles.append(tile);
     });
   }
