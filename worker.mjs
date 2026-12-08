@@ -97,7 +97,8 @@ async function publicSite(request, env, arabic, gallery = null) {
     } })
     .on('link[rel="canonical"]', { element: link => link.remove() })
     .on('head', { element: head => head.append(
-      '<link rel="canonical" href="' + officialSite + pathFor(arabic) + '">' + (gallery ? '' : languageLinks) +
+      '<link rel="canonical" href="' + officialSite + pathFor(arabic) + '">' + (gallery ? '' : languageLinks +
+        '<link rel="stylesheet" href="/contact.css"><script defer src="/contact.js"></script>') +
         (arabic ? '' : '<link rel="stylesheet" href="/assets/cairo-english.css">') +
         (firstItems === null ? '' : '<script type="application/json" id="portfolio-items">' +
           JSON.stringify(firstItems).replaceAll('<', '\\u003c') + '</script>') +
@@ -382,7 +383,7 @@ export default {
         if (uploadSession) return await handleMultipart(request, env, uploadSession[1], uploadSession[2]);
         return json({ error: 'Not found.' }, 404);
       }
-      if (reading && /^\/(assets\/|reels\.(js|css)$)/.test(path)) return await env.ASSETS.fetch(request);
+      if (reading && /^\/(assets\/|(reels|contact)\.(js|css)$)/.test(path)) return await env.ASSETS.fetch(request);
       return new Response(null, { status: 404 });
     } catch (error) {
       if (error instanceof SyntaxError) return json({ error: 'صيغة البيانات غير صحيحة.' }, 400);
