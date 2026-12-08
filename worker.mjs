@@ -70,7 +70,17 @@ async function publicSite(request, env, arabic) {
   response.headers.delete('ETag');
   if (request.method === 'HEAD') return response;
 
+  let hasContactLink = false;
   const rewriter = new HTMLRewriter()
+    .on('header .navlinks a[href="#contact"]', { element() { hasContactLink = true; } })
+    .on('header .navlinks', { element(nav) {
+      nav.onEndTag(end => {
+        if (!hasContactLink) {
+          const label = arabic ? 'تواصل معنا' : 'Contact Us';
+          end.before('<a href="#contact">' + label + '</a>', { html: true });
+        }
+      });
+    } })
     .on('link[rel="canonical"]', { element: link => link.remove() })
     .on('head', { element: head => head.append(
       '<link rel="canonical" href="' + officialSite + (arabic ? '/ar' : '/') + '">' + languageLinks +
