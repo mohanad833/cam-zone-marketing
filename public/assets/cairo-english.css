@@ -7,7 +7,10 @@
 }
 
 html[lang="en"] body,
-html[lang="en"] .quote-form,
-html[lang="en"] .quote-form :is(input, textarea, select, button) {
+html[lang="en"] body :where(*):not(:lang(ar)) {
   font-family: "Cam Zone Cairo Black", "Segoe UI", Tahoma, sans-serif;
+}
+
+html[lang="en"] #language-toggle:lang(ar) {
+  font-family: "Segoe UI", Tahoma, sans-serif;
 }
