@@ -45,6 +45,8 @@
   if (actualWhatsApp || /^\d{7,15}$/.test(mainPhone)) {
     contactCard(actualWhatsApp?.getAttribute('href') || 'https://wa.me/' + mainPhone,'whatsapp',tr('واتساب','WhatsApp'),tr('راسلنا مباشرة','Message us directly'),true);
   }
+  const phone = phones.find(link => link.getAttribute('href').slice(4).replace(/[^0-9]/g,'').replace(/^00/,'') !== mainPhone);
+  if (phone) contactCard(phone.getAttribute('href'),'phone',tr('اتصال هاتفي','Call us'),phone.textContent.trim());
   const email = original.querySelector('a[href^="mailto:"]');
   if (email) contactCard(email.getAttribute('href'),'mail',tr('البريد الإلكتروني','Email'),email.textContent.trim());
   info.append(direct);
@@ -54,8 +56,6 @@
     strip.append(el('span','',tr('تابعنا','Follow us')),...socials);
     info.append(strip);
   }
-  const phoneList = original.querySelector('.contact-phones');
-  if (phoneList) info.append(phoneList);
   const panel = el('div','cz-contact-panel');
   panel.id = 'project-quote';
   const title = el('h3','',tr('اطلب عرض سعر','Request a quote'));

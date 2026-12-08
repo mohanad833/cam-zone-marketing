@@ -17,8 +17,6 @@ html[dir="rtl"] #contact .cz-contact-arrow{transform:scaleX(-1)}
 #contact .cz-contact-social .social-icon{width:35px;height:35px;min-width:0;padding:0;border-radius:8px;background:#102b3e;color:#fcfbf8;border:1px solid #446176}
 #contact .cz-contact-social .social-icon:is(:hover,:focus-visible){background:#f4cb38;color:#071723}
 #contact .cz-contact-social .social-icon svg{width:18px;height:18px}
-#contact.cz-contact .contact-phones{display:flex;flex-flow:row wrap;gap:3px 14px;margin:8px 0 0;padding:0;list-style:none}
-#contact.cz-contact .contact-phones a{color:#d5e1e9;font-size:.78rem;font-weight:normal;padding:4px 0;text-decoration:underline;text-underline-offset:3px}
 #contact .cz-contact-panel{border-radius:21px;border-top:3px solid #f4cb38;background:#f8f7f1;color:#071723;min-width:0;padding:clamp(16px,2.9vw,30px);scroll-margin-top:115px}
 #contact .cz-contact-panel h3{font-size:clamp(1.35rem,2.3vw,2rem);line-height:1.4;margin:0 0 4px;color:#071723}
 #contact #cz-quote-hint{font-size:.9rem;color:#435565;margin:0 0 10px}
