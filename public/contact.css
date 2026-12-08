@@ -13,10 +13,10 @@
 #contact .cz-contact-label small{display:block;margin-top:3px;color:#cfdae3;font-size:.79rem;overflow-wrap:anywhere}
 #contact .cz-contact-arrow{color:#f4cb38}
 html[dir="rtl"] #contact .cz-contact-arrow{transform:scaleX(-1)}
-#contact .cz-contact-social{display:flex;align-items:center;flex-wrap:wrap;gap:7px;color:#d5e1e9;font-size:.88rem;margin-top:14px}
-#contact .cz-contact-social .social-icon{width:35px;height:35px;min-width:0;padding:0;border-radius:8px;background:#102b3e;color:#fcfbf8;border:1px solid #446176}
+#contact .cz-contact-social{display:flex;align-items:center;flex-wrap:wrap;gap:9px;color:#d5e1e9;font-size:1.06rem;margin-top:14px}
+#contact .cz-contact-social .social-icon{width:49px;height:49px;min-width:0;padding:0;border-radius:8px;background:#102b3e;color:#fcfbf8;border:1px solid #446176}
 #contact .cz-contact-social .social-icon:is(:hover,:focus-visible){background:#f4cb38;color:#071723}
-#contact .cz-contact-social .social-icon svg{width:18px;height:18px}
+#contact .cz-contact-social .social-icon svg{width:25px;height:25px}
 #contact .cz-contact-panel{border-radius:21px;border-top:3px solid #f4cb38;background:#f8f7f1;color:#071723;min-width:0;padding:clamp(16px,2.9vw,30px);scroll-margin-top:115px}
 #contact .cz-contact-panel h3{font-size:clamp(1.35rem,2.3vw,2rem);line-height:1.4;margin:0 0 4px;color:#071723}
 #contact #cz-quote-hint{font-size:.9rem;color:#435565;margin:0 0 10px}
