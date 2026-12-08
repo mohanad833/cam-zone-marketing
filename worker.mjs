@@ -84,7 +84,8 @@ async function publicSite(request, env, arabic) {
     .on('link[rel="canonical"]', { element: link => link.remove() })
     .on('head', { element: head => head.append(
       '<link rel="canonical" href="' + officialSite + (arabic ? '/ar' : '/') + '">' + languageLinks +
-        (arabic ? '' : '<link rel="stylesheet" href="/assets/cairo-english.css">'),
+        (arabic ? '' : '<link rel="stylesheet" href="/assets/cairo-english.css">') +
+        '<style>header .nav-quote{flex:none;font-weight:800;font-size:.9rem;padding:6px 13px;border-radius:100px;border:1px solid #a5afb5;white-space:nowrap}header .nav-quote:hover{background:#f4cb38;border-color:#f4cb38;text-decoration:none}</style>',
       { html: true }
     ) })
     .on('#language-toggle', { element(link) {
