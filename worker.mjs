@@ -329,10 +329,10 @@ export default {
             const items = method === 'POST' ? [parsed] : parsed;
             if (!Array.isArray(items) || items.length > 500 || !items.every(item => item &&
                 categories.has(item.category) && validMedia(item.url, env) &&
-                [item.ar, item.en].every(title => typeof title === 'string' && title.trim() && title.length <= 100))) {
+                [item.ar, item.en].every(title => title === undefined || (typeof title === 'string' && title.length <= 100)))) {
               return json({ error: 'راجع القسم والعنوان ورابط الصورة أو الفيديو.' }, 400);
             }
-            const reels = items.map(({ category, ar, en, url }) => ({ category, ar, en, url }));
+            const reels = items.map(({ category, ar = '', en = '', url }) => ({ category, ar: ar.trim(), en: en.trim(), url }));
             if (method === 'POST') return await appendReel(env, reels[0]);
             return await storeRevision(request, env, reelsKey, JSON.stringify(reels), 'application/json');
           }

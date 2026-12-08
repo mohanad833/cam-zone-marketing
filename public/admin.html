@@ -20,8 +20,8 @@ small{display:block;color:#3e545f}[role=status]{min-height:1.7rem;color:#23495e}
 <form id="reel">
 <div class="fields">
 <label>القسم<select name="category" required></select></label>
-<label>عنوان العمل بالعربي<input name="ar" required maxlength="100"></label>
-<label>عنوان العمل بالإنجليزي<input name="en" required maxlength="100" dir="ltr"></label>
+<label>عنوان العمل بالعربي (اختياري)<input name="ar" maxlength="100"></label>
+<label>عنوان العمل بالإنجليزي (اختياري)<input name="en" maxlength="100" dir="ltr"></label>
 <label>صورة أو فيديو<input type="file" name="video" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,video/mp4,video/webm,.mp4,.webm"></label>
 <label>أو رابط صورة أو فيديو مرفوع على R2<input name="link" type="url" placeholder="https://…" maxlength="1000" dir="ltr"></label>
 </div>
@@ -95,10 +95,11 @@ function render() {
   reels.forEach((item,index) => {
     const entry = document.createElement('article');
     const label = document.createElement('strong');
-    label.textContent = categories[item.category] + ' · ' + item.ar;
+    const isImage = /\.(jpe?g|png|webp)(?:[?#]|$)/i.test(item.url);
+    label.textContent = categories[item.category] + ' · ' + (item.ar || item.en || (isImage ? 'صورة بلا عنوان' : 'فيديو بلا عنوان'));
     const link = document.createElement('a');
     link.href = item.url;
-    link.textContent = /\.(jpe?g|png|webp)(?:[?#]|$)/i.test(item.url) ? 'عرض الصورة' : 'مشاهدة الفيديو';
+    link.textContent = isImage ? 'عرض الصورة' : 'مشاهدة الفيديو';
     link.target = '_blank';
     link.rel = 'noopener';
     const row = document.createElement('div');
@@ -198,7 +199,6 @@ form.addEventListener('submit', event => {
   const item = { category:fields.category.value, ar:fields.ar.value.trim(), en:fields.en.value.trim(), url:fields.link.value.trim() };
   const file = fields.video.files[0];
   run(async () => {
-    if (!item.ar || !item.en) throw Error('اكتب عنوان العمل بالعربي والإنجليزي.');
     if (file && item.url) throw Error('اختر صورة أو فيديو، أو اكتب الرابط.');
     if (file) {
       const ext = file.name.split('.').pop().toLowerCase();

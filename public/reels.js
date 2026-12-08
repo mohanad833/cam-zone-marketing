@@ -20,9 +20,11 @@ function renderReels(items) {
       media.src = item.url;
       const label = document.createElement('figcaption');
       const update = () => {
-        label.textContent = document.documentElement.lang === 'ar' ? item.ar : item.en;
+        const arabic = document.documentElement.lang === 'ar';
+        label.textContent = (arabic ? item.ar || item.en : item.en || item.ar) || '';
+        label.hidden = !label.textContent;
         if (isImage) media.alt = label.textContent;
-        else media.setAttribute('aria-label', label.textContent);
+        else media.setAttribute('aria-label', label.textContent || (arabic ? 'فيديو من أعمال كام زون' : 'Cam Zone portfolio video'));
       };
       update();
       document.getElementById('language-toggle')?.addEventListener('click', update);
