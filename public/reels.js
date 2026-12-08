@@ -73,11 +73,24 @@
   locale.lang = tr('en','ar');
   header.append(back,locale);
   const heading = element('h1','portfolio-view-title',title);
+  const tabs = element('div','portfolio-filters');
+  tabs.setAttribute('role','group');
+  tabs.setAttribute('aria-label',tr('نوع العمل','Filter portfolio'));
+  const tiles = element('div','portfolio-thumbnails');
+  const status = element('p','portfolio-status',tr('جاري تحميل الأعمال…','Loading the portfolio…'));
+  status.setAttribute('role','status');
+  const player = element('dialog','portfolio-player');
+  player.setAttribute('aria-label',tr('عارض أعمال كام زون','Cam Zone portfolio viewer'));
+  const chrome = element('div','portfolio-player-bar');
+  const playerStatus = element('p','portfolio-status');
+  playerStatus.setAttribute('role','status');
+  const close = element('button','portfolio-player-close',tr('إغلاق','Close')+' ×');
+  close.type = 'button';
+  close.addEventListener('click',() => player.close());
+  chrome.append(playerStatus,close);
   const figure = element('figure','portfolio-stage');
   const caption = element('figcaption','portfolio-caption');
   const content = element('div','portfolio-slide');
-  const status = element('p','portfolio-status',tr('جاري تحميل الأعمال…','Loading the portfolio…'));
-  status.setAttribute('role','status');
   const control = (label, symbol) => {
     const button = element('button','portfolio-arrow',symbol);
     button.type = 'button';
@@ -91,65 +104,76 @@
   grid.dir = 'ltr';
   grid.append(left,content,right);
   figure.append(grid,caption);
-  view.append(header,heading,status,figure);
+  player.append(chrome,figure);
+  view.append(header,heading,status,tabs,tiles,player);
   document.body.setAttribute('data-portfolio-page','');
   document.body.append(view);
   document.title = title + ' | Cam Zone';
-  let items = [], index = 0, current, preloaded;
-  function preloadNext() {
-    if (navigator.connection?.saveData || items.length < 2) return;
-    const next = items[(index+1)%items.length];
-    if (!next?.image || preloaded?.getAttribute('src') === next.url) return;
-    preloaded = new Image();
-    preloaded.fetchPriority = 'low';
-    preloaded.decoding = 'async';
-    preloaded.src = next.url;
+  let allItems = [], playing = [], index = 0, current, opener, filter = 'all';
+  const labels = {all:tr('الكل','All'),photo:tr('الصور','Photos'),video:tr('الفيديوهات','Videos')};
+  const filters = new Map();
+  for (const [key,label] of Object.entries(labels)) {
+    const button = element('button','portfolio-filter',label);
+    button.type = 'button';
+    button.addEventListener('click',() => { filter = key; renderTiles(); });
+    tabs.append(button);
+    filters.set(key,button);
+  }
+  function stopMedia() {
+    if (current?.tagName === 'VIDEO') current.pause();
+    content.replaceChildren();
+    current = null;
+  }
+  player.addEventListener('close',() => {
+    stopMedia();
+    if (opener?.isConnected) opener.focus({preventScroll:true});
+  });
+  player.addEventListener('click',event => { if (event.target === player) player.close(); });
+  function openItem(item, button) {
+    opener = button;
+    playing = allItems.filter(candidate => candidate.image === item.image);
+    index = playing.indexOf(item);
+    player.showModal();
+    show();
+    close.focus({preventScroll:true});
   }
   const step = delta => {
-    if (items.length < 2) return;
-    index = (index + delta + items.length) % items.length;
+    if (!player.open || playing.length < 2) return;
+    index = (index + delta + playing.length) % playing.length;
     show();
   };
   function show() {
-    if (current?.tagName === 'VIDEO') current.pause();
-    const item = items[index];
+    stopMedia();
+    const item = playing[index];
     current = element(item.image ? 'img' : 'video','portfolio-media');
     if (item.image) {
       current.alt = item.alt || item.title;
       current.draggable = false;
       current.decoding = 'async';
-      current.addEventListener('load', event => {
-        if (event.currentTarget === current) preloadNext();
-      },{once:true});
     } else {
-      current.addEventListener('loadeddata', event => {
-        if (event.currentTarget === current) preloadNext();
-      },{once:true});
       current.controls = true;
       current.playsInline = true;
       current.preload = 'metadata';
       current.setAttribute('aria-label',item.title || tr('فيديو من أعمال كام زون','Cam Zone portfolio video'));
     }
-    current.addEventListener('error', event => {
+    current.addEventListener('error',event => {
       if (event.currentTarget !== current || !current.isConnected) return;
-      status.hidden = false;
-      status.textContent = tr('تعذّر تحميل هالملف. جرّب العمل التالي.','This file could not be loaded. Try the next work.');
-    }, {once:true});
+      playerStatus.textContent = tr('تعذّر تحميل هالملف. جرّب العمل التالي.','This file could not be loaded. Try the next work.');
+    },{once:true});
     current.src = item.url;
-    content.replaceChildren(current);
+    content.append(current);
     caption.textContent = item.title;
     caption.hidden = !item.title;
-    status.hidden = false;
-    status.textContent = new Intl.NumberFormat(view.lang).format(index+1) + ' / ' + new Intl.NumberFormat(view.lang).format(items.length);
-    left.hidden = right.hidden = items.length < 2;
+    playerStatus.textContent = new Intl.NumberFormat(view.lang).format(index+1) + ' / ' + new Intl.NumberFormat(view.lang).format(playing.length);
+    left.hidden = right.hidden = playing.length < 2;
   }
   left.addEventListener('click',() => step(-1));
   right.addEventListener('click',() => step(1));
-  document.addEventListener('keydown', event => {
-    if (items.length < 2 || event.altKey || event.ctrlKey || event.metaKey || event.target?.closest?.('video, input, textarea')) return;
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  document.addEventListener('keydown',event => {
+    if (!player.open || playing.length < 2 || event.altKey || event.ctrlKey || event.metaKey || event.target?.closest?.('video, input, textarea')) return;
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
     event.preventDefault();
-    step(event.key === 'ArrowLeft' ? -1 : 1);
+    step(event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1);
   });
   let touch;
   grid.addEventListener('touchstart',event => {
@@ -168,7 +192,100 @@
     touch = null;
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) step(dx < 0 ? 1 : -1);
   },{passive:true});
-  window.addEventListener('pagehide', () => { if (current?.tagName === 'VIDEO') current.pause(); });
+  window.addEventListener('pagehide',() => { if (current?.tagName === 'VIDEO') current.pause(); });
+  const videos = new WeakMap();
+  const queue = [];
+  let inFlight = 0;
+  function touchThumbs() {
+    while (inFlight < 2 && queue.length) {
+      const thumb = queue.shift();
+      if (!thumb.isConnected) continue;
+      const url = videos.get(thumb);
+      if (!url) continue;
+      inFlight++;
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (ok && thumb.isConnected) {
+          // Copy the frame, then release the media request. No tile autoplays.
+          try {
+            if (!thumb.videoWidth || !thumb.videoHeight) throw Error('No preview frame');
+            const canvas = element('canvas','portfolio-thumb-media');
+            const ratio = Math.min(1,420/Math.max(thumb.videoWidth,thumb.videoHeight));
+            canvas.width = Math.max(1,Math.round(thumb.videoWidth*ratio));
+            canvas.height = Math.max(1,Math.round(thumb.videoHeight*ratio));
+            canvas.setAttribute('aria-hidden','true');
+            canvas.getContext('2d').drawImage(thumb,0,0,canvas.width,canvas.height);
+            thumb.replaceWith(canvas);
+          } catch { thumb.remove(); }
+        } else {
+          thumb.remove();
+        }
+        thumb.removeAttribute('src');
+        thumb.load();
+        inFlight--;
+        touchThumbs();
+      };
+      const timer = setTimeout(() => finish(false),5500);
+      thumb.addEventListener('loadeddata',() => finish(true),{once:true});
+      thumb.addEventListener('error',() => finish(false),{once:true});
+      thumb.src = url.split('#')[0] + '#t=0.1';
+    }
+  }
+  const observe = typeof IntersectionObserver !== 'undefined' && !navigator.connection?.saveData
+    ? new IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) {
+          observe.unobserve(entry.target);
+          queue.push(entry.target);
+        }
+        touchThumbs();
+      },{rootMargin:'0px'}) : null;
+  const matches = item => filter === 'all' || item.image === (filter === 'photo');
+  function renderTiles() {
+    observe?.disconnect();
+    queue.length = 0;
+    const shown = allItems.filter(matches);
+    tiles.replaceChildren();
+    for (const [key,button] of filters) button.setAttribute('aria-pressed',String(key === filter));
+    status.hidden = shown.length > 0;
+    if (!shown.length) status.textContent = tr('ما في أعمال بهالفلتر حالياً.','No work matches this filter.');
+    shown.forEach((item,i) => {
+      const tile = element('button','portfolio-tile');
+      tile.type = 'button';
+      tile.setAttribute('aria-label',item.title || (item.image ? tr('صورة','Photo') : tr('فيديو','Video'))+' '+(i+1));
+      const frame = element('span','portfolio-tile-frame');
+      if (item.image) {
+        const image = element('img','portfolio-thumb-media');
+        image.src = item.url;
+        image.alt = '';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        frame.append(image);
+      } else {
+        frame.classList.add('is-video');
+        if (observe) {
+          const peek = element('video','portfolio-thumb-media portfolio-preview-source');
+          peek.muted = true;
+          peek.playsInline = true;
+          peek.preload = 'metadata';
+          if (new URL(item.url,location.href).origin !== location.origin) peek.crossOrigin = 'anonymous';
+          peek.setAttribute('aria-hidden','true');
+          videos.set(peek,item.url);
+          frame.append(peek);
+          observe.observe(peek);
+        }
+        const play = element('span','portfolio-tile-play','▶');
+        play.setAttribute('aria-hidden','true');
+        frame.append(play);
+      }
+      tile.append(frame);
+      if (item.title) tile.append(element('span','portfolio-tile-title',item.title));
+      tile.addEventListener('click',() => openItem(item,tile));
+      tiles.append(tile);
+    });
+  }
   const previous = olderMedia(panel);
   function display(entries, failed) {
     const media = Array.isArray(entries) ? entries.filter(item => item && item.category === id && typeof item.url === 'string').map(item => ({
@@ -176,9 +293,9 @@
       title:(arabic ? item.ar || item.en : item.en || item.ar) || '', alt:''
     })) : [];
     const urls = new Set();
-    items = [...media, ...previous].filter(item => !urls.has(item.url) && urls.add(item.url));
-    if (items.length) { show(); return; }
-    figure.hidden = true;
+    allItems = [...media, ...previous].filter(item => !urls.has(item.url) && urls.add(item.url));
+    if (allItems.length) { renderTiles(); return; }
+    tabs.hidden = true;
     status.textContent = failed ? tr('تعذّر تحميل أعمال هالقسم. جرّب تحديث الصفحة.','Could not load this gallery. Try refreshing the page.') :
       tr('ما في أعمال منشورة بهالقسم حالياً.','No work has been published in this category yet.');
     const fallback = panel?.querySelector('.section-reels a[href]');
