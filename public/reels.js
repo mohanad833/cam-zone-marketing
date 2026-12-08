@@ -41,9 +41,7 @@
           coverFrame.append(image);
         }
         const label = element('span', 'film-card-label');
-        const count = element('span', 'film-card-number', String(index + 1).padStart(2, '0'));
-        count.setAttribute('aria-hidden','true');
-        label.append(element('span','',gate.textContent.trim() || categoryName(id)),count);
+        label.append(element('span','',gate.textContent.trim() || categoryName(id)));
         card.append(coverFrame,label);
         gate.replaceWith(card);
       });
@@ -51,9 +49,14 @@
       for (const panel of matching) panel.closest('.portfolio-list')?.classList.add('film-list-hidden');
     }
   }
+  // Keep the artwork as a cover or in storage, but do not list these gallery entries.
+  const hiddenLegacyArt = new Set(['graphic-campaign','film-5']);
+  const hiddenMedicalUpload = '/media/e84e1e2d-c752-425d-a767-c7e42bd0a507.jpg';
   function olderMedia(panel) {
     if (!panel) return [];
-    return [...panel.querySelectorAll('.project-stills img, .section-reels video, .project-stills video')].map(media => ({
+    return [...panel.querySelectorAll('.project-stills img, .section-reels video, .project-stills video')]
+      .filter(media => !hiddenLegacyArt.has(media.id) && !hiddenLegacyArt.has(media.dataset.portfolioImage))
+      .map(media => ({
       url:media.getAttribute('src') || media.querySelector('source')?.getAttribute('src'),
       image:media.tagName === 'IMG',
       title:media.closest('figure')?.querySelector('figcaption')?.textContent?.trim() || '',
@@ -288,7 +291,8 @@
   }
   const previous = olderMedia(panel);
   function display(entries, failed) {
-    const media = Array.isArray(entries) ? entries.filter(item => item && item.category === id && typeof item.url === 'string').map(item => ({
+    const media = Array.isArray(entries) ? entries.filter(item => item && item.category === id && typeof item.url === 'string' &&
+      !(id === 'medical' && item.url === hiddenMedicalUpload)).map(item => ({
       url:item.url, image:/\.(jpe?g|png|webp)(?:[?#]|$)/i.test(item.url),
       title:(arabic ? item.ar || item.en : item.en || item.ar) || '', alt:''
     })) : [];
