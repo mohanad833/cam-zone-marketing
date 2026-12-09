@@ -96,8 +96,8 @@ async function publicSite(request, env, arabic, gallery = null) {
       });
     } })
     .on('link[rel="canonical"]', { element: link => link.remove() })
-    .on('script[src="/reels.js"]', { element: node => node.setAttribute('src','/reels.js?v=albums-swipe-6') })
-    .on('link[href="/reels.css"]', { element: node => node.setAttribute('href','/reels.css?v=albums-swipe-6') })
+    .on('script[src="/reels.js"]', { element: node => node.setAttribute('src','/reels.js?v=albums-dots-7') })
+    .on('link[href="/reels.css"]', { element: node => node.setAttribute('href','/reels.css?v=albums-dots-7') })
     .on('head', { element: head => head.append(
       '<link rel="canonical" href="' + officialSite + pathFor(arabic) + '">' + (gallery ? '' : languageLinks +
         '<link rel="stylesheet" href="/contact.css"><script defer src="/contact.js"></script>') +

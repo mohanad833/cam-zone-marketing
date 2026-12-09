@@ -126,8 +126,10 @@
   const playerActions = element('div','portfolio-player-actions');
   playerActions.append(thumbnailsButton,close);
   chrome.append(playerStatus,playerActions);
-  const swipeHelp = element('p','portfolio-swipe-hint',tr('اسحب أو اضغط على الصورة للتنقّل','Swipe or tap the photo to browse'));
-  swipeHelp.hidden = true;
+  const photoDots = element('div','portfolio-photo-dots');
+  photoDots.setAttribute('aria-hidden','true');
+  photoDots.dir = 'ltr';
+  photoDots.hidden = true;
   const figure = element('figure','portfolio-stage');
   const caption = element('figcaption','portfolio-caption');
   const content = element('div','portfolio-slide');
@@ -144,7 +146,7 @@
   grid.dir = 'ltr';
   grid.append(left,content,right);
   figure.append(grid,caption);
-  player.append(chrome,figure,swipeHelp);
+  player.append(chrome,figure,photoDots);
   view.append(header,heading,status,tabs,albumBar,tiles,player);
   document.body.setAttribute('data-portfolio-page','');
   document.body.append(view);
@@ -232,7 +234,18 @@
     caption.hidden = !item.title;
     const position = new Intl.NumberFormat(view.lang).format(index+1) + ' / ' + new Intl.NumberFormat(view.lang).format(playing.length);
     playerStatus.textContent = (photoAlbum ? albumTitle(item) + ' · ' : '') + position;
-    swipeHelp.hidden = !photoAlbum || playing.length < 2;
+    photoDots.hidden = !photoAlbum || playing.length < 2;
+    photoDots.replaceChildren();
+    if (!photoDots.hidden) {
+      const count = Math.min(playing.length,7);
+      const start = Math.min(Math.max(index - 3,0),playing.length - count);
+      for (let i = start; i < start + count; i++) {
+        const dot = element('span','portfolio-photo-dot');
+        if (i === index) dot.setAttribute('data-current','');
+        else if ((i === start && start > 0) || (i === start + count - 1 && i < playing.length - 1)) dot.setAttribute('data-edge','');
+        photoDots.append(dot);
+      }
+    }
     left.hidden = right.hidden = photoAlbum || playing.length < 2;
   }
   left.addEventListener('click',() => step(-1));

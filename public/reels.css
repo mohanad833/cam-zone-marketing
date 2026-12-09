@@ -95,9 +95,12 @@ html:has(body[data-portfolio-page]){scrollbar-gutter:stable both-edges}
 
 /* Quiet, touch-first viewer for photos only */
 .portfolio-player-actions{display:flex;align-items:center;gap:7px}
-.portfolio-player .portfolio-swipe-hint:not([hidden]){text-align:center;color:#c3d0db;font-size:.82rem;margin:.65rem 0 0}
+.portfolio-player .portfolio-photo-dots:not([hidden]){display:flex;align-items:center;justify-content:center;gap:6px;min-height:10px;margin:.7rem 0 .12rem}
+.portfolio-photo-dot{inline-size:7px;block-size:7px;border-radius:50%;background:#8194a4;flex:none}
+.portfolio-photo-dot[data-edge]{transform:scale(.6)}
+.portfolio-photo-dot[data-current]{background:#f4cb38;transform:scale(1.22)}
 .portfolio-player[data-photo-album] .portfolio-media-grid{grid-template-columns:minmax(0,1fr);justify-items:center;touch-action:pan-y}
 .portfolio-player[data-photo-album] .portfolio-stage{margin:0}
 .portfolio-player[data-photo-album] .portfolio-slide{grid-column:1;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .portfolio-player[data-photo-album] .portfolio-arrow{display:none}
-.portfolio-player-thumbs[hidden],.portfolio-swipe-hint[hidden]{display:none}
+.portfolio-player-thumbs[hidden],.portfolio-photo-dots[hidden]{display:none}
